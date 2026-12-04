@@ -1,0 +1,44 @@
+@model Hero
+
+@{
+    var ctas = Model.Ctas?.Where(cta => !string.IsNullOrWhiteSpace(cta?.Text)).ToArray() ?? [];
+    var primaryButton = ctas.FirstOrDefault(cta => string.Equals(cta.Type, "button", StringComparison.OrdinalIgnoreCase));
+}
+
+<section class="hero is-medium blok-hero">
+    <div class="hero-body">
+        <div class="container has-text-centered">
+            @if (!string.IsNullOrWhiteSpace(Model.Tagline))
+            {
+                <p class="is-size-6 has-text-weight-semibold hero-tagline is-uppercase mb-4">@Model.Tagline</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.Title))
+            {
+                <h1 class="title is-1 is-size-2-mobile mb-5">@Model.Title</h1>
+            }
+            @if (Model.Description is { Content.Count: > 0 } description)
+            {
+                <div class="content is-size-5 hero-description">
+                    @await Html.PartialAsync("~/Pages/Shared/_RichText.cshtml", description)
+                </div>
+            }
+            @if (ctas.Length > 0)
+            {
+                <div class="buttons is-centered mt-6">
+                    @foreach (var cta in ctas)
+                    {
+                        var buttonClasses = string.Equals(cta.Type, "button", StringComparison.OrdinalIgnoreCase)
+                            ? "is-link is-medium"
+                            : null;
+                        if (buttonClasses is not null && cta != primaryButton)
+                        {
+                            buttonClasses += " is-outlined";
+                        }
+
+                        <a model="cta" class="@buttonClasses"></a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+</section>

@@ -1,0 +1,26 @@
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+@model Story
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>@ViewData["Title"] - BlokForge</title>
+
+    <link rel="stylesheet"
+          href="~/lib/bulma/bulma.min.css"
+          asp-append-version="true" />
+
+    <link rel="stylesheet"
+          href="~/lib/bulma/site.css"
+          asp-append-version="true" />
+</head>
+<body>
+<main>
+    @RenderBody()
+</main>
+
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

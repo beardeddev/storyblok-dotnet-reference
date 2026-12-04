@@ -1,0 +1,20 @@
+@page "/{**path}"
+@model BlokForge.Web.Pages.Story
+
+@{
+    Layout = "_Layout";
+}
+
+@foreach (var blok in Model.StoryModel.Content.Body)
+{
+    try
+    {
+        @await Component.InvokeAsync("StoryblokBlock", new { blok })
+    }
+    catch (Exception ex)
+    {
+        @ex.Message
+        <br/>
+        @ex.StackTrace
+    }
+}

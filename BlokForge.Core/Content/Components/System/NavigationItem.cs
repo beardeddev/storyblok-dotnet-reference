@@ -1,0 +1,18 @@
+using System.Text.Json.Serialization;
+using Adliance.Storyblok;
+using Adliance.Storyblok.Attributes;
+
+namespace BlokForge.Core.Content.Components.System;
+
+[StoryblokComponent("navigation_item", "NavigationItem")]
+public class NavigationItem : StoryblokComponent
+{
+    public string? Title { get; set; }
+
+    public string? Subtitle { get; set; }
+
+    public StoryblokLink? Link { get; set; }
+
+    [JsonPropertyName("sub_items")]
+    public List<NavigationItem> SubItems { get; set; } = [];
+}

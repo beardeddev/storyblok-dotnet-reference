@@ -1,0 +1,85 @@
+@using BlokForge.Core.Content.Models
+@using BlokForge.Core.Content
+@using Microsoft.AspNetCore.Html
+@using Microsoft.AspNetCore.Mvc.Rendering
+@model RichTextDocument
+
+@functions {
+    private static IHtmlContent RenderNodes(IEnumerable<RichTextNode>? nodes)
+    {
+        var content = new HtmlContentBuilder();
+        if (nodes is null)
+        {
+            return content;
+        }
+
+        foreach (var node in nodes)
+        {
+            var children = RenderNodes(node.Content);
+            var tag = node.Type switch
+            {
+                "paragraph" => "p",
+                "bullet_list" => "ul",
+                "ordered_list" => "ol",
+                "list_item" => "li",
+                "blockquote" => "blockquote",
+                "heading" when node.Attrs?.GetValueOrDefault("level")?.ToString() is
+                    "1" or "2" or "3" or "4" or "5" or "6" => "h" + node.Attrs["level"],
+                _ => null
+            };
+
+            content.AppendHtml(node.Type switch
+            {
+                "text" => RenderText(node),
+                "hard_break" => new TagBuilder("br") { TagRenderMode = TagRenderMode.SelfClosing },
+                _ => tag is null ? children : Wrap(tag, children)
+            });
+        }
+
+        return content;
+    }
+
+    private static IHtmlContent RenderText(RichTextNode node)
+    {
+        IHtmlContent content = new HtmlContentBuilder().Append(node.Text);
+        if (node.Marks is null)
+        {
+            return content;
+        }
+
+        foreach (var mark in node.Marks)
+        {
+            var tag = mark.Type switch
+            {
+                "bold" => "strong",
+                "italic" => "em",
+                "strike" => "s",
+                "underline" => "u",
+                "code" => "code",
+                _ => null
+            };
+
+            if (tag is not null)
+            {
+                content = Wrap(tag, content);
+            }
+            else if (mark.Type == "link" && StoryblokHref.SafeHref(mark.Attrs?.GetValueOrDefault("href")?.ToString()) is { } href)
+            {
+                var anchor = Wrap("a", content);
+                anchor.Attributes["href"] = href;
+                content = anchor;
+            }
+        }
+
+        return content;
+    }
+
+    private static TagBuilder Wrap(string name, IHtmlContent content)
+    {
+        var tag = new TagBuilder(name);
+        tag.InnerHtml.AppendHtml(content);
+        return tag;
+    }
+}
+
+@RenderNodes(Model.Content)

@@ -1,0 +1,17 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UserSecretsId>b2e49dbe-9fb5-4c3f-ac4b-202144c0720c</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Adliance.Storyblok" Version="10.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+      <ProjectReference Include="..\BlokForge.Core\BlokForge.Core.csproj" />
+    </ItemGroup>
+
+</Project>

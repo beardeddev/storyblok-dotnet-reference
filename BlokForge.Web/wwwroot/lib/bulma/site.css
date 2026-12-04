@@ -1,0 +1,70 @@
+:root {
+    --palette-charcoal: #222a25;
+    --palette-olive: #606b50;
+    --palette-sand: #d8c9ae;
+    --palette-off-white: #f5f4ef;
+    --palette-orange: #c66b32;
+
+    --bulma-primary-h: 23deg;
+    --bulma-primary-s: 60%;
+    --bulma-primary-l: 49%;
+
+    --bulma-family-primary: system-ui, sans-serif;
+    --bulma-radius: 4px;
+}
+
+body {
+    background-color: var(--palette-off-white);
+    color: var(--palette-charcoal);
+}
+
+.blok-hero {
+    background-color: var(--palette-off-white);
+    border-block-end: 1px solid var(--palette-sand);
+}
+
+.blok-hero .title {
+    color: var(--palette-charcoal);
+    letter-spacing: -0.04em;
+    line-height: 1.15;
+}
+
+.blok-hero .hero-tagline,
+.blok-hero .hero-description,
+.blok-hero a:not(.button) {
+    color: var(--palette-olive);
+}
+
+.blok-hero .hero-description {
+    max-width: 640px;
+    margin-inline: auto;
+    line-height: 1.7;
+}
+
+.blok-hero a:not(.button):hover {
+    color: var(--palette-charcoal);
+}
+
+.blok-hero .button.is-link {
+    background-color: var(--palette-orange);
+    border-color: var(--palette-orange);
+    color: #161c18;
+}
+
+.blok-hero .button.is-link.is-outlined {
+    background-color: transparent;
+    border-color: var(--palette-olive);
+    color: var(--palette-olive);
+}
+
+.blok-hero .button.is-link:hover,
+.blok-hero .button.is-link:active {
+    background-color: var(--palette-sand);
+    border-color: var(--palette-olive);
+    color: var(--palette-charcoal);
+}
+
+.blok-hero a:focus-visible {
+    outline: 2px solid var(--palette-charcoal);
+    outline-offset: 3px;
+}
