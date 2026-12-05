@@ -4,5 +4,5 @@ namespace BlokForge.Core.Content.Factories;
 
 public interface IPageFactory
 {
-    Task<PageViewModel?> CreateAsync(string slug, string culture = "en");
+    Task<PageViewModel?> CreateAsync(string slug, Uri requestUri, string culture = "en");
 }

@@ -1,0 +1,42 @@
+@using BlokForge.Core.Content.Models
+@model NavigationItem
+
+@{
+    var href = StoryblokHref.SafeHref(Model.Link?.Url);
+    var hasChildren = Model.SubItems?.Count > 0;
+}
+
+<li id="@Model.Uuid" class="site-navigation-item">
+    @if (href is not null)
+    {
+        <a class="navbar-item site-navigation-link" href="@href">
+            @Model.Title
+        </a>
+    }
+    else if (!hasChildren)
+    {
+        <span class="navbar-item site-navigation-label">
+            @Model.Title
+        </span>
+    }
+
+    @if (hasChildren)
+    {
+        <details class="site-navigation-disclosure">
+            <summary class="navbar-item site-navigation-toggle"
+                     aria-label="Toggle @Model.Title submenu">
+                @if (href is null)
+                {
+                    @Model.Title
+                }
+            </summary>
+
+            <ul class="site-navigation-submenu">
+                @foreach (var item in Model.SubItems!)
+                {
+                    <partial name="_NavigationItem" model="@item" />
+                }
+            </ul>
+        </details>
+    }
+</li>

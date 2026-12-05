@@ -6,7 +6,7 @@ namespace BlokForge.Core.Content.Factories;
 
 public class PageFactory(IPageService pageService, ISiteSettingsService siteSettingsService) : IPageFactory
 {
-    public async Task<PageViewModel?> CreateAsync(string slug, string culture = "en")
+    public async Task<PageViewModel?> CreateAsync(string slug, Uri requestUri, string culture = "en")
     {
         var pageTask = pageService.GetPageAsync(slug, culture);
         var settingsTask = siteSettingsService.GetSiteSettingsAsync();
@@ -32,8 +32,8 @@ public class PageFactory(IPageService pageService, ISiteSettingsService siteSett
         {
             Content = page.Content,
             Settings = settings.Content,
-            MainNavigation = settings.Content.MainNavigation?.Content as Navigation,
-            FooterNavigation = settings.Content.FooterNavigation?.Content as Navigation
+            MainNavigation = settings.Content.MainNavigation,
+            FooterNavigation = settings.Content.FooterNavigation
         };
     }
 }

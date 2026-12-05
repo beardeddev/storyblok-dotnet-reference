@@ -1,0 +1,12 @@
+@model Navigation
+
+<div id="site-navigation-menu" class="navbar-menu">
+    <div class="navbar-start">
+        <ul class="site-navigation-list">
+            @foreach (var item in Model.Items)
+            {
+                <partial name="_NavigationItem" model="@item" />
+            }
+        </ul>
+    </div>
+</div>

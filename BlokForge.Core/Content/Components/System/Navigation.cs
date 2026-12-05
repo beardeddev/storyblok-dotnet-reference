@@ -8,5 +8,5 @@ namespace BlokForge.Core.Content.Components.System;
 public class Navigation : StoryblokComponent
 {
     [JsonPropertyName("items")]
-    public List<NavigationItem> Items { get; set; } = [];
+    public List<NavigationItem> Items { get; init; } = [];
 }

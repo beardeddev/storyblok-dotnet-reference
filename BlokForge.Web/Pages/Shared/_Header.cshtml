@@ -1,0 +1,51 @@
+@model PageViewModel
+
+<header class="site-header">
+    <div class="container">
+        <nav class="navbar site-navigation"
+             aria-label="Main navigation"
+             data-site-navigation>
+
+            <div class="navbar-brand">
+                <a class="navbar-item site-brand"
+                   href="@Url.Content("~/")">
+
+                    @if (!string.IsNullOrWhiteSpace(Model.Settings?.SiteLogo?.Url))
+                    {
+                        <img class="site-logo"
+                             src="@Model.Settings.SiteLogo.Url"
+                             width="72"
+                             height="72"
+                             alt="" />
+                    }
+
+                    <span class="site-brand-text">
+                        <span class="site-title">@Model.Settings?.SiteTitle</span>
+                        <span class="site-subtitle">@Model.Settings?.SiteSubtitle</span>
+                    </span>
+                </a>
+
+                @if (Model.MainNavigation.Content != null)
+                {
+                    <button class="navbar-burger"
+                            type="button"
+                            aria-label="Toggle navigation"
+                            aria-expanded="false"
+                            aria-controls="site-navigation-menu"
+                            hidden>
+                        <span aria-hidden="true"></span>
+                        <span aria-hidden="true"></span>
+                        <span aria-hidden="true"></span>
+                        <span aria-hidden="true"></span>
+                    </button>
+                }
+            </div>
+
+            @if (Model.MainNavigation.Content != null)
+            {
+                <partial name="_MainNavigation" model="@Model.MainNavigation.Content" />
+            }
+
+        </nav>
+    </div>
+</header>
