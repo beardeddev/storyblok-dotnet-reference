@@ -1,7 +1,9 @@
-using Adliance.Storyblok.Extensions;
-using BlokForge.Core.Content.Clients;
-using BlokForge.Core.Content.Factories;
-using BlokForge.Core.Content.Services;
+using System.Text.Json.Nodes;
+// using BlokForge.Core.Content.Clients;
+// using BlokForge.Core.Content.Factories;
+// using BlokForge.Core.Content.Services;
+using BlokForge.Storyblok;
+using BlokForge.Storyblok.Queries;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,16 +15,18 @@ if (builder.Environment.IsDevelopment())
 // Add services to the container.
 builder.Services.AddRazorPages();
 
-builder.Services.AddStoryblok(builder.Configuration.GetSection("Storyblok"), options =>
+builder.Services.AddStoryblok(options =>
 {
-    options.HandleRootWithSlug = "home";
-    options.SupportedCultures = ["en"];
+    options.AccessToken =
+        builder.Configuration["Storyblok:AccessToken"]
+        ?? throw new InvalidOperationException(
+            "Storyblok access token is not configured.");
 });
 
-builder.Services.AddTransient<IBlokForgeClient, BlokForgeClient>();
-builder.Services.AddTransient<IPageService, PageService>();
-builder.Services.AddTransient<ISiteSettingsService, SiteSettingsService>();
-builder.Services.AddTransient<IPageFactory, PageFactory>();
+// builder.Services.AddTransient<IBlokForgeClient, BlokForgeClient>();
+// builder.Services.AddTransient<IPageService, PageService>();
+// builder.Services.AddTransient<ISiteSettingsService, SiteSettingsService>();
+// builder.Services.AddTransient<IPageFactory, PageFactory>();
 
 var app = builder.Build();
 
@@ -44,5 +48,18 @@ app.MapStaticAssets();
 app.MapRazorPages()
     .WithStaticAssets();
 
+app.MapGet("/", async () =>
+{
+    var client = app.Services.GetRequiredService<IStoryblokClient>();
+    return await client.Story<JsonObject>()
+        .WithSlug("_system/_settings")
+        .WithVersion(StoryVersion.Published)
+        .ResolveRelations(
+            "settings.main_navigation",
+            "settings.footer_navigation")
+        .ResolveLinks(LinkResolution.Url)
+        .ResolveLinksInRelations()
+        .LoadAsync();
+});
 
 app.Run();
