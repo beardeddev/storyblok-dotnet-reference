@@ -1,0 +1,126 @@
+{
+  "story": {
+    "id": 3000000001,
+    "uuid": "00000000-0000-4000-8000-000000000001",
+    "name": "Settings",
+    "slug": "_settings",
+    "full_slug": "_system/_settings",
+    "content": {
+      "_uid": "00000000-0000-4000-8000-000000000011",
+      "component": "settings",
+      "main_navigation": "00000000-0000-4000-8000-000000000002",
+      "footer_navigation": ""
+    },
+    "published_at": null,
+    "first_published_at": null,
+    "updated_at": null,
+    "lang": null,
+    "default_full_slug": null,
+    "translated_slugs": null,
+    "parent_id": 3000000030
+  },
+  "rels": [
+    {
+      "id": 3000000002,
+      "uuid": "00000000-0000-4000-8000-000000000002",
+      "name": "Navigation",
+      "slug": "main-nav",
+      "full_slug": "_system/main-nav",
+      "content": {
+        "_uid": "00000000-0000-4000-8000-000000000013",
+        "component": "navigation",
+        "items": [
+          {
+            "_uid": "00000000-0000-4000-8000-000000000014",
+            "component": "navigation_item",
+            "label": "Products",
+            "link": {
+              "fieldtype": "multilink",
+              "linktype": "story",
+              "id": "00000000-0000-4000-8000-000000000021",
+              "url": "",
+              "cached_url": "old/destination-21",
+              "target": "_self",
+              "anchor": "overview"
+            },
+            "children": [
+              {
+                "_uid": "00000000-0000-4000-8000-000000000015",
+                "component": "navigation_item",
+                "label": "Widgets",
+                "link": {
+                  "fieldtype": "multilink",
+                  "linktype": "story",
+                  "id": "00000000-0000-4000-8000-000000000022",
+                  "url": "",
+                  "cached_url": "old/destination-22",
+                  "target": "_self",
+                  "anchor": "overview"
+                },
+                "children": [
+                  {
+                    "_uid": "00000000-0000-4000-8000-000000000016",
+                    "component": "navigation_item",
+                    "label": "Specs",
+                    "link": {
+                      "fieldtype": "multilink",
+                      "linktype": "story",
+                      "id": "00000000-0000-4000-8000-000000000023",
+                      "url": "",
+                      "cached_url": "old/destination-23",
+                      "target": "_self",
+                      "anchor": "overview"
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "_uid": "00000000-0000-4000-8000-000000000017",
+            "component": "navigation_item",
+            "label": "All products",
+            "link": {
+              "fieldtype": "multilink",
+              "linktype": "story",
+              "id": "00000000-0000-4000-8000-000000000021",
+              "url": "",
+              "cached_url": "old/destination-21",
+              "target": "_self",
+              "anchor": "overview"
+            },
+            "children": []
+          }
+        ]
+      }
+    }
+  ],
+  "links": [
+    {
+      "uuid": "00000000-0000-4000-8000-000000000021",
+      "url": "/products",
+      "id": 3000000021,
+      "name": "Products",
+      "slug": "products",
+      "full_slug": "products"
+    },
+    {
+      "uuid": "00000000-0000-4000-8000-000000000022",
+      "url": "/products/widgets",
+      "id": 3000000022,
+      "name": "Widgets",
+      "slug": "widgets",
+      "full_slug": "products/widgets"
+    },
+    {
+      "uuid": "00000000-0000-4000-8000-000000000023",
+      "url": "/products/widgets/specs",
+      "id": 3000000023,
+      "name": "Specs",
+      "slug": "specs",
+      "full_slug": "products/widgets/specs"
+    }
+  ],
+  "cv": 1717516800
+}

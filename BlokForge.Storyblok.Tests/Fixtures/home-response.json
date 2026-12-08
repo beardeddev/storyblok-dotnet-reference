@@ -1,0 +1,45 @@
+{
+  "story": {
+    "id": 3000000003,
+    "uuid": "00000000-0000-4000-8000-000000000003",
+    "name": "Home",
+    "slug": "home",
+    "full_slug": "home",
+    "content": {
+      "_uid": "00000000-0000-4000-8000-000000000031",
+      "component": "page",
+      "body": [
+        {
+          "_uid": "00000000-0000-4000-8000-000000000032",
+          "component": "hero",
+          "headline": "Welcome",
+          "_editable": "<!--#storyblok#{}-->",
+          "image": {
+            "id": 3000000100,
+            "fieldtype": "asset",
+            "filename": "https://assets.example.test/hero.jpg",
+            "alt": "Mountain sunrise"
+          },
+          "children": [
+            {
+              "_uid": "00000000-0000-4000-8000-000000000033",
+              "component": "teaser",
+              "headline": "Learn more",
+              "cta": {
+                "fieldtype": "multilink",
+                "linktype": "url",
+                "url": "https://example.test/docs"
+              }
+            }
+          ]
+        },
+        {
+          "_uid": "00000000-0000-4000-8000-000000000034",
+          "component": "teaser",
+          "headline": "Featured"
+        }
+      ]
+    }
+  },
+  "cv": 1717516800
+}

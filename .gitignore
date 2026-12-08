@@ -58,3 +58,4 @@ nunit-*.xml
 
 #rider
 .idea/
+*.DotSettings.user

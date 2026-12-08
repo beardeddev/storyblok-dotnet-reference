@@ -1,0 +1,245 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BlokForge.Storyblok.Queries;
+using BlokForge.Storyblok.Tests.Infrastructure;
+using BlokForge.Storyblok.Tests.TestModels;
+using Microsoft.Extensions.Options;
+
+namespace BlokForge.Storyblok.Tests;
+
+public sealed class StoryblokClientTests
+{
+    [Fact]
+    public async Task SettingsPipelineResolvesTypedNavigationAndUsesAuthoritativeDestinations()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("settings"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<TestSiteSettings>()
+            .WithSlug("_system/_settings")
+            .ResolveRelations("settings.main_navigation", "settings.footer_navigation")
+            .ResolveLinks(LinkResolution.Url)
+            .ResolveLinksInRelations()
+            .LoadAsync();
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("https://delivery.example.test/v2/cdn/stories/_system/_settings",
+            request.Uri.GetLeftPart(UriPartial.Path));
+        var parameters = QueryParameters.Decode(request.Uri.Query);
+        Assert.Equal("fake-token", parameters["token"]);
+        Assert.Equal("published", parameters["version"]);
+        Assert.Equal("settings.main_navigation,settings.footer_navigation", parameters["resolve_relations"]);
+        Assert.Equal("url", parameters["resolve_links"]);
+        Assert.Equal("1", parameters["resolve_links_in_relations"]);
+
+        Assert.NotNull(story);
+        Assert.Equal(3000000001L, story.Id);
+        Assert.Equal(3000000030L, story.ParentId);
+        Assert.Null(story.PublishedAt);
+        Assert.Null(story.FirstPublishedAt);
+        Assert.Null(story.UpdatedAt);
+        Assert.Null(story.Language);
+        Assert.Null(story.DefaultFullSlug);
+        Assert.Null(story.TranslatedSlugs);
+        Assert.Equal("settings", story.Content.ComponentName);
+        Assert.Null(story.Content.FooterNavigation);
+        var navigation = Assert.IsType<TestNavigation>(story.Content.MainNavigation);
+        Assert.Equal("navigation", navigation.ComponentName);
+        Assert.Collection(navigation.Items,
+            products =>
+            {
+                AssertDestination(products, "Products", "/products", "old/destination-21");
+                var widgets = Assert.Single(products.Children);
+                AssertDestination(widgets, "Widgets", "/products/widgets", "old/destination-22");
+                var specs = Assert.Single(widgets.Children);
+                AssertDestination(specs, "Specs", "/products/widgets/specs", "old/destination-23");
+                Assert.Empty(specs.Children);
+            },
+            allProducts =>
+            {
+                AssertDestination(allProducts, "All products", "/products", "old/destination-21");
+                Assert.Empty(allProducts.Children);
+            });
+    }
+
+    [Fact]
+    public async Task HomepagePipelineDeserializesConcreteAndNestedBlocks()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<TestPage>().WithSlug("home").LoadAsync();
+
+        Assert.Single(handler.Requests);
+        Assert.NotNull(story);
+        Assert.Equal("home", story.FullSlug);
+        Assert.Collection(story.Content.Body,
+            block =>
+            {
+                var hero = Assert.IsType<TestHero>(block);
+                Assert.Equal("Welcome", hero.Headline);
+                Assert.Equal("<!--#storyblok#{}-->", hero.Editable);
+                Assert.NotNull(hero.Image);
+                Assert.Equal("https://assets.example.test/hero.jpg", hero.Image.Filename);
+                Assert.Equal("Mountain sunrise", hero.Image.Alt);
+                var nested = Assert.IsType<TestTeaser>(Assert.Single(hero.Children));
+                Assert.Equal("Learn more", nested.Headline);
+                Assert.Equal("https://example.test/docs", nested.Cta?.Href);
+            },
+            block => Assert.Equal("Featured", Assert.IsType<TestTeaser>(block).Headline));
+    }
+
+    [Fact]
+    public async Task PayloadSuppliedResolvedUrlDoesNotBecomeHrefWithoutMatchingApiDestination()
+    {
+        const string json = """
+            {
+              "story": {
+                "content": {
+                  "component": "teaser",
+                  "cta": {
+                    "fieldtype": "multilink",
+                    "linktype": "story",
+                    "id": "00000000-0000-4000-8000-000000000021",
+                    "resolved_url": "/payload-supplied",
+                    "cached_url": "/cached",
+                    "url": "/original"
+                  }
+                }
+              },
+              "links": [
+                {"uuid": "00000000-0000-4000-8000-000000000022", "url": "/unrelated"}
+              ]
+            }
+            """;
+        using var handler = new StubHttpHandler(json);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<TestTeaser>().WithSlug("teaser")
+            .ResolveLinks(LinkResolution.Url).LoadAsync();
+
+        Assert.Single(handler.Requests);
+        Assert.NotNull(story);
+        var link = story.Content.Cta;
+        Assert.NotNull(link);
+        Assert.Null(link.ResolvedUrl);
+        Assert.Null(link.Href);
+        Assert.Equal("/cached", link.CachedUrl);
+        Assert.Equal("/original", link.Url);
+    }
+
+    [Fact]
+    public async Task RawContentCanBeRetrievedWithoutAConsumerModel()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = new StoryblokClient(http, Options.Create(new StoryblokOptions { AccessToken = "fake-token" }));
+
+        var story = await client.Story<JsonObject>().WithId(3000000003L).LoadAsync();
+
+        Assert.NotNull(story);
+        Assert.Equal(3000000003L, story.Id);
+        Assert.Equal("hero", (string?)story.Content["body"]![0]!["component"]);
+        Assert.EndsWith("/stories/3000000003", Assert.Single(handler.Requests).Uri.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task NotFoundReturnsNullEvenWhenResponseIsNotJson()
+    {
+        using var handler = new StubHttpHandler("not JSON", HttpStatusCode.NotFound);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<TestPage>().WithSlug("missing").LoadAsync();
+
+        Assert.Null(story);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task FailedResponsePreservesStatusCode(HttpStatusCode status)
+    {
+        using var handler = new StubHttpHandler("not JSON", status);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(
+            () => client.Story<TestPage>().WithSlug("home").LoadAsync());
+
+        Assert.Equal(status, exception.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("{broken")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"story":{"id":3000000000}}""")]
+    [InlineData("""{"story":null}""")]
+    [InlineData("""{"story":[]}""")]
+    [InlineData("""{"story":{"content":[]}}""")]
+    [InlineData("""{"story":{"content":"text"}}""")]
+    [InlineData("""{"story":{"content":null}}""")]
+    [InlineData("""{"story":null,"links":[{"uuid":"00000000-0000-4000-8000-000000000021","url":"/products"}]}""")]
+    public async Task InvalidOrIncompleteResponseThrowsJsonException(string json)
+    {
+        using var handler = new StubHttpHandler(json);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        await Assert.ThrowsAsync<JsonException>(
+            () => client.Story<TestPage>().WithSlug("home").LoadAsync());
+    }
+
+    [Fact]
+    public async Task CancelingCallerTokenCancelsTheTransportAndTheClientTask()
+    {
+        var handlerEntered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new StubHttpHandler(async token =>
+        {
+            handlerEntered.SetResult(token);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("Expected cancellation.");
+        });
+        using var http = CreateTransport(handler);
+        using var cancellation = new CancellationTokenSource();
+        var client = CreateClient(http);
+
+        var load = client.Story<TestPage>().WithSlug("home").LoadAsync(cancellation.Token);
+        var transportToken = await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => load.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(transportToken.IsCancellationRequested);
+        Assert.True(load.IsCanceled);
+        Assert.Single(handler.Requests);
+    }
+
+    private static HttpClient CreateTransport(StubHttpHandler handler) =>
+        new(handler, disposeHandler: false) { BaseAddress = new Uri("https://delivery.example.test/v2/cdn/") };
+
+    private static StoryblokClient CreateClient(HttpClient http)
+    {
+        var options = new StoryblokOptions { AccessToken = "fake-token" };
+        TestComponentRegistration.RegisterPageComponents(options);
+        return new StoryblokClient(http, Options.Create(options));
+    }
+
+    private static void AssertDestination(TestNavigationItem item, string label, string destination, string cached)
+    {
+        Assert.Equal(label, item.Label);
+        Assert.NotNull(item.Link);
+        Assert.Equal(destination, item.Link.ResolvedUrl);
+        Assert.Equal(destination, item.Link.Href);
+        Assert.Equal(cached, item.Link.CachedUrl);
+        Assert.Equal("", item.Link.Url);
+    }
+}
