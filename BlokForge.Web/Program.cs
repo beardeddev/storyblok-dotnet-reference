@@ -1,9 +1,10 @@
-using System.Text.Json.Nodes;
-// using BlokForge.Core.Content.Clients;
-// using BlokForge.Core.Content.Factories;
-// using BlokForge.Core.Content.Services;
+using BlokForge.Core.Content.Clients;
+using BlokForge.Core.Content.Components;
+using BlokForge.Core.Content.Components.System;
+using BlokForge.Core.Content.Factories;
+using BlokForge.Core.Content.Services;
 using BlokForge.Storyblok;
-using BlokForge.Storyblok.Queries;
+using BlokForge.Core.ViewComponents;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,12 +22,18 @@ builder.Services.AddStoryblok(options =>
         builder.Configuration["Storyblok:AccessToken"]
         ?? throw new InvalidOperationException(
             "Storyblok access token is not configured.");
+    
+    options.RegisterComponent<Hero>("hero");
+    options.RegisterComponent<PageComponent>("page");
+    options.RegisterComponent<Navigation>("navigation");
+    options.RegisterComponent<NavigationItem>("navigation_item");
+    options.RegisterComponent<SiteSettings>("settings");
 });
 
-// builder.Services.AddTransient<IBlokForgeClient, BlokForgeClient>();
-// builder.Services.AddTransient<IPageService, PageService>();
-// builder.Services.AddTransient<ISiteSettingsService, SiteSettingsService>();
-// builder.Services.AddTransient<IPageFactory, PageFactory>();
+builder.Services.AddTransient<IBlokForgeClient, BlokForgeClient>();
+builder.Services.AddTransient<IPageService, PageService>();
+builder.Services.AddTransient<ISiteSettingsService, SiteSettingsService>();
+builder.Services.AddTransient<IPageFactory, PageFactory>();
 
 var app = builder.Build();
 
@@ -48,18 +55,18 @@ app.MapStaticAssets();
 app.MapRazorPages()
     .WithStaticAssets();
 
-app.MapGet("/", async () =>
-{
-    var client = app.Services.GetRequiredService<IStoryblokClient>();
-    return await client.Story<JsonObject>()
-        .WithSlug("_system/_settings")
-        .WithVersion(StoryVersion.Published)
-        .ResolveRelations(
-            "settings.main_navigation",
-            "settings.footer_navigation")
-        .ResolveLinks(LinkResolution.Url)
-        .ResolveLinksInRelations()
-        .LoadAsync();
-});
+// app.MapGet("/", async () =>
+// {
+//     var client = app.Services.GetRequiredService<IStoryblokClient>();
+//     return await client.Story<JsonObject>()
+//         .WithSlug("_system/_settings")
+//         .WithVersion(StoryVersion.Published)
+//         .ResolveRelations(
+//             "settings.main_navigation",
+//             "settings.footer_navigation")
+//         .ResolveLinks(LinkResolution.Url)
+//         .ResolveLinksInRelations()
+//         .LoadAsync();
+// });
 
 app.Run();

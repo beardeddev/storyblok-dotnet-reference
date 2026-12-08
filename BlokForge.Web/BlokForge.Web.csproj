@@ -11,18 +11,6 @@
       <ProjectReference Include="..\BlokForge.Storyblok\BlokForge.Storyblok.csproj" />
     </ItemGroup>
   <ItemGroup>
-    <Compile Remove="Pages\**" />
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Remove="Pages\**" />
-  </ItemGroup>
-  <ItemGroup>
-    <Content Remove="Pages\**" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Remove="Pages\**" />
-  </ItemGroup>
-  <ItemGroup>
     <_ContentIncludedByDefault Remove="Pages\Components\Hero\Hero.cshtml" />
     <_ContentIncludedByDefault Remove="Pages\Shared\_Header.cshtml" />
     <_ContentIncludedByDefault Remove="Pages\Shared\_Layout.cshtml" />
