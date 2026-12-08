@@ -2,7 +2,7 @@
 @model NavigationItem
 
 @{
-    var href = StoryblokHref.SafeHref(Model.Link?.Url);
+    var href = StoryblokHref.SafeHref(Model.Link?.Href);
     var hasChildren = Model.SubItems?.Count > 0;
 }
 

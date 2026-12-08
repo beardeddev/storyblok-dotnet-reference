@@ -1,7 +1,10 @@
-using Adliance.Storyblok.Extensions;
 using BlokForge.Core.Content.Clients;
+using BlokForge.Core.Content.Components;
+using BlokForge.Core.Content.Components.System;
 using BlokForge.Core.Content.Factories;
 using BlokForge.Core.Content.Services;
+using BlokForge.Storyblok;
+using BlokForge.Core.ViewComponents;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,10 +16,18 @@ if (builder.Environment.IsDevelopment())
 // Add services to the container.
 builder.Services.AddRazorPages();
 
-builder.Services.AddStoryblok(builder.Configuration.GetSection("Storyblok"), options =>
+builder.Services.AddStoryblok(options =>
 {
-    options.HandleRootWithSlug = "home";
-    options.SupportedCultures = ["en"];
+    options.AccessToken =
+        builder.Configuration["Storyblok:AccessToken"]
+        ?? throw new InvalidOperationException(
+            "Storyblok access token is not configured.");
+    
+    options.RegisterComponent<Hero>("hero");
+    options.RegisterComponent<PageComponent>("page");
+    options.RegisterComponent<Navigation>("navigation");
+    options.RegisterComponent<NavigationItem>("navigation_item");
+    options.RegisterComponent<SiteSettings>("settings");
 });
 
 builder.Services.AddTransient<IBlokForgeClient, BlokForgeClient>();
@@ -44,5 +55,18 @@ app.MapStaticAssets();
 app.MapRazorPages()
     .WithStaticAssets();
 
+// app.MapGet("/", async () =>
+// {
+//     var client = app.Services.GetRequiredService<IStoryblokClient>();
+//     return await client.Story<JsonObject>()
+//         .WithSlug("_system/_settings")
+//         .WithVersion(StoryVersion.Published)
+//         .ResolveRelations(
+//             "settings.main_navigation",
+//             "settings.footer_navigation")
+//         .ResolveLinks(LinkResolution.Url)
+//         .ResolveLinksInRelations()
+//         .LoadAsync();
+// });
 
 app.Run();

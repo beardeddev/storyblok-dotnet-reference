@@ -1,11 +1,9 @@
 using System.Text.Json.Serialization;
-using Adliance.Storyblok;
-using Adliance.Storyblok.Attributes;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Components.System;
 
-[StoryblokComponent("settings", "Settings")]
-public class SiteSettings : StoryblokComponent
+public class SiteSettings : Component
 {
     [JsonPropertyName("site_title")]
     public string SiteTitle { get; set; } = string.Empty;
@@ -14,11 +12,11 @@ public class SiteSettings : StoryblokComponent
     public string SiteSubtitle { get; set; } = string.Empty;
 
     [JsonPropertyName("site_logo")]
-    public StoryblokAsset? SiteLogo { get; set; }
+    public Asset? SiteLogo { get; set; }
 
     [JsonPropertyName("main_navigation")]
-    public StoryblokStory? MainNavigation { get; set; }
+    public Navigation? MainNavigation { get; set; }
 
     [JsonPropertyName("footer_navigation")]
-    public StoryblokStory? FooterNavigation { get; set; }
+    public Navigation? FooterNavigation { get; set; }
 }

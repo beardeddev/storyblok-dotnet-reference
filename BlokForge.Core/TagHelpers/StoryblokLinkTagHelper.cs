@@ -1,7 +1,7 @@
 using System.Text.Encodings.Web;
-using BlokForge.Core.Content;
 using BlokForge.Core.Content.Components;
 using BlokForge.Core.Content.Models;
+using BlokForge.Storyblok.Models;
 using Microsoft.AspNetCore.Mvc.TagHelpers;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 
@@ -50,7 +50,7 @@ public class StoryblokLinkTagHelper : TagHelper
         }
     }
 
-    private static string ResolveHref(StoryblokLinkModel? link)
+    private static string ResolveHref(Multilink? link)
     {
         var href = StoryblokHref.SafeHref(link?.Url);
         var usesCachedUrl = href is null;

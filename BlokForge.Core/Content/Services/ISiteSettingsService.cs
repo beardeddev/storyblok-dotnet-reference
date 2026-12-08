@@ -1,9 +1,9 @@
-using Adliance.Storyblok;
 using BlokForge.Core.Content.Components.System;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Services;
 
 public interface ISiteSettingsService
 {
-    Task<StoryblokStory<SiteSettings>?> GetSiteSettingsAsync(string culture = "en");
+    Task<Story<SiteSettings>?> GetSiteSettingsAsync(string culture = "en");
 }

@@ -4,12 +4,17 @@ using BlokForge.Core.Content.ViewModels;
 
 namespace BlokForge.Core.Content.Factories;
 
-public class PageFactory(IPageService pageService, ISiteSettingsService siteSettingsService) : IPageFactory
+public class PageFactory(
+    IPageService pageService,
+    ISiteSettingsService siteSettingsService) : IPageFactory
 {
-    public async Task<PageViewModel?> CreateAsync(string slug, Uri requestUri, string culture = "en")
+    public async Task<PageViewModel?> CreateAsync(
+        string slug,
+        Uri requestUri,
+        string culture = "en")
     {
         var pageTask = pageService.GetPageAsync(slug, culture);
-        var settingsTask = siteSettingsService.GetSiteSettingsAsync();
+        var settingsTask = siteSettingsService.GetSiteSettingsAsync(culture);
 
         await Task.WhenAll(pageTask, settingsTask);
 
@@ -27,13 +32,10 @@ public class PageFactory(IPageService pageService, ISiteSettingsService siteSett
                 "Site settings could not be resolved.");
         }
 
-
         return new PageViewModel
         {
             Content = page.Content,
-            Settings = settings.Content,
-            MainNavigation = settings.Content.MainNavigation,
-            FooterNavigation = settings.Content.FooterNavigation
+            Settings = settings.Content
         };
     }
 }

@@ -1,12 +1,10 @@
 using System.Text.Json.Serialization;
-using Adliance.Storyblok;
-using Adliance.Storyblok.Attributes;
 using BlokForge.Core.Content.Models;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Components;
 
-[StoryblokComponent("hero")]
-public class Hero : StoryblokComponent
+public class Hero : Component
 {
     [JsonPropertyName("tagline")] 
     public string? Tagline { get; set; }

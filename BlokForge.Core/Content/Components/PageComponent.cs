@@ -1,13 +1,10 @@
-
 using System.Text.Json.Serialization;
-using Adliance.Storyblok;
-using Adliance.Storyblok.Attributes;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Components;
 
-[StoryblokComponent("page", "Page")]
-public class PageComponent : StoryblokComponent 
+public class PageComponent : Component 
 {
     [JsonPropertyName("body")] 
-    public StoryblokComponent[] Body { get; set; } = [];
+    public Component[] Body { get; set; } = [];
 }

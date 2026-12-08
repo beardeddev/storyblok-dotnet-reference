@@ -10,10 +10,10 @@
                 <a class="navbar-item site-brand"
                    href="@Url.Content("~/")">
 
-                    @if (!string.IsNullOrWhiteSpace(Model.Settings?.SiteLogo?.Url))
+                    @if (!string.IsNullOrWhiteSpace(Model.Settings?.SiteLogo?.Filename))
                     {
                         <img class="site-logo"
-                             src="@Model.Settings.SiteLogo.Url"
+                             src="@Model.Settings.SiteLogo.Filename"
                              width="72"
                              height="72"
                              alt="" />
@@ -25,7 +25,7 @@
                     </span>
                 </a>
 
-                @if (Model.MainNavigation.Content != null)
+                @if (Model.MainNavigation != null)
                 {
                     <button class="navbar-burger"
                             type="button"
@@ -41,9 +41,9 @@
                 }
             </div>
 
-            @if (Model.MainNavigation.Content != null)
+            @if (Model.MainNavigation != null)
             {
-                <partial name="_MainNavigation" model="@Model.MainNavigation.Content" />
+                <partial name="_MainNavigation" model="@Model.MainNavigation" />
             }
 
         </nav>
