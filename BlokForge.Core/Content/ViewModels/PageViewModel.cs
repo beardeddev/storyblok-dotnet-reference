@@ -1,6 +1,6 @@
-using Adliance.Storyblok;
 using BlokForge.Core.Content.Components;
 using BlokForge.Core.Content.Components.System;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.ViewModels;
 
@@ -10,7 +10,7 @@ public class PageViewModel
     
     public required SiteSettings Settings { get; init; }
     
-    public StoryblokStory? MainNavigation { get; init; }
+    public Navigation MainNavigation => Settings.MainNavigation;
     
-    public StoryblokStory? FooterNavigation { get; init; }
+    public Navigation FooterNavigation => Settings.FooterNavigation;
 }

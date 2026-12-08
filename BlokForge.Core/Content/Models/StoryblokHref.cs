@@ -15,8 +15,18 @@ public static class StoryblokHref
             return null;
         }
 
-        return !uri.IsAbsoluteUri || uri.Scheme is "https" or "http" or "mailto" or "tel"
-            ? href
-            : null;
+        if (uri.IsAbsoluteUri)
+        {
+            return uri.Scheme is "https" or "http" or "mailto" or "tel"
+                ? href
+                : null;
+        }
+
+        if (href.StartsWith("//", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return href[0] is '/' or '#' ? href : $"/{href}";
     }
 }

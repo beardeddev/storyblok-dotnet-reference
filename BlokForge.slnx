@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="BlokForge.Core/BlokForge.Core.csproj" />
+  <Project Path="BlokForge.Storyblok/BlokForge.Storyblok.csproj" />
   <Project Path="BlokForge.Web/BlokForge.Web.csproj" />
 </Solution>

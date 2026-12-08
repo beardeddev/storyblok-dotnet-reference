@@ -1,16 +1,13 @@
-using Adliance.Storyblok;
-using Adliance.Storyblok.Clients;
+using BlokForge.Storyblok;
+using BlokForge.Storyblok.Models;
+using BlokForge.Storyblok.Queries;
 
 namespace BlokForge.Core.Content.Clients;
 
-public class BlokForgeClient : IBlokForgeClient
+public class BlokForgeClient(IStoryblokClient client) : IBlokForgeClient
 {
-    private readonly StoryblokStoryClient _storyblokClient;
-
-    public BlokForgeClient(StoryblokStoryClient client)
+    public Task<Story<T>?> GetStoryAsync<T>(StoryQuery query, CancellationToken cancellationToken = default)
     {
-        _storyblokClient = client;
+        return client.GetStoryAsync<T>(query, cancellationToken);
     }
-
-    public StoryblokStoryQuery Story() => new (_storyblokClient);
 }

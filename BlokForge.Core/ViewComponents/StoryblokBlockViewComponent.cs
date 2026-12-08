@@ -1,4 +1,4 @@
-using Adliance.Storyblok;
+using BlokForge.Storyblok.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ViewComponents;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -7,9 +7,9 @@ namespace BlokForge.Core.ViewComponents;
 
 public sealed class StoryblokBlockViewComponent(IViewComponentSelector selector, IViewComponentHelper helper) : ViewComponent
 {
-    public async Task<IViewComponentResult> InvokeAsync(StoryblokComponent blok)
+    public async Task<IViewComponentResult> InvokeAsync(Component blok)
     {
-        var descriptor = selector.SelectComponent(blok.Component);
+        var descriptor = selector.SelectComponent(blok.ComponentName);
 
         if (descriptor is not null && descriptor.TypeInfo.AsType() != GetType())
         {
@@ -27,9 +27,9 @@ public sealed class StoryblokBlockViewComponent(IViewComponentSelector selector,
         return View(path, blok);
     }
 
-    private string GetViewName(StoryblokComponent blok)
+    private string GetViewName(Component blok)
     {
-        var componentName = GetComponentName(blok.Component);
+        var componentName = GetComponentName(blok.ComponentName);
         return $"~/Pages/Components/{componentName}/{componentName}.cshtml";
     }
 

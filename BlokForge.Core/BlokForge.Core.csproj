@@ -9,6 +9,9 @@
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
     </ItemGroup>
     <ItemGroup>
-      <PackageReference Include="Adliance.Storyblok" Version="10.0.4" />
+      <ProjectReference Include="..\BlokForge.Storyblok\BlokForge.Storyblok.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+      <Folder Include="Rendering\" />
     </ItemGroup>    
 </Project>

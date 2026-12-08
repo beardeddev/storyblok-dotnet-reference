@@ -1,11 +1,9 @@
 using System.Text.Json.Serialization;
-using Adliance.Storyblok;
-using Adliance.Storyblok.Attributes;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Components.System;
 
-[StoryblokComponent("navigation", "Navigation")]
-public class Navigation : StoryblokComponent
+public class Navigation : Component
 {
     [JsonPropertyName("items")]
     public List<NavigationItem> Items { get; init; } = [];

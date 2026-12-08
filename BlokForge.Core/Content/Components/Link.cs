@@ -1,12 +1,9 @@
 using System.Text.Json.Serialization;
-using Adliance.Storyblok;
-using Adliance.Storyblok.Attributes;
-using BlokForge.Core.Content.Models;
+using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Core.Content.Components;
 
-[StoryblokComponent("link")]
-public class Link : StoryblokComponent
+public class Link : Component
 {
     [JsonPropertyName("text")] 
     public string? Text { get; set; }
@@ -15,5 +12,5 @@ public class Link : StoryblokComponent
     public string? Type { get; set; }
     
     [JsonPropertyName("ref")] 
-    public StoryblokLinkModel? Ref { get; set; }
+    public Multilink? Ref { get; set; }
 }

@@ -1,8 +1,7 @@
-using Adliance.Storyblok;
+using BlokForge.Storyblok;
 
 namespace BlokForge.Core.Content.Clients;
 
-public interface IBlokForgeClient
+public interface IBlokForgeClient : IStoryblokClient
 {
-    StoryblokStoryQuery Story();
 }
