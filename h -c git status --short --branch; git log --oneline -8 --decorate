@@ -1,0 +1,8 @@
+[33mbe6f464[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmaster[m[33m, [m[1;31morigin/master[m[33m, [m[1;31morigin/HEAD[m[33m)[m refactor: consolidate shared query and builder logic
+[33m9bef8b6[m refactor: change resolve asset method signature
+[33mf8c9b68[m feat: resolve asset metadata
+[33ma4229b4[m feat: links and relations overflow resolution
+[33mc187852[m feat: add batch story retrieval by IDs and UUIDs
+[33mf3bc5f4[m feat: add collection sorting and AND/OR filtering
+[33mbcab8d9[m feat: add collection sorting and AND/OR filtering
+[33m7139b51[m feat: add paginated story retrieval with relation and link resolution

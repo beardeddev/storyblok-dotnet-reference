@@ -52,16 +52,16 @@ public sealed class StoryblokClientTests
         Assert.Collection(navigation.Items,
             products =>
             {
-                AssertDestination(products, "Products", "/products", "old/destination-21");
+                AssertDestination(products, "Products", "/products", "old/destination-21", anchor: "overview", href: "/products#overview");
                 var widgets = Assert.Single(products.Children);
-                AssertDestination(widgets, "Widgets", "/products/widgets", "old/destination-22");
+                AssertDestination(widgets, "Widgets", "/products/widgets", "old/destination-22", anchor: "overview", href: "/products/widgets#overview");
                 var specs = Assert.Single(widgets.Children);
-                AssertDestination(specs, "Specs", "/products/widgets/specs", "old/destination-23");
+                AssertDestination(specs, "Specs", "/products/widgets/specs", "old/destination-23", anchor: "overview", href: "/products/widgets/specs#overview");
                 Assert.Empty(specs.Children);
             },
             allProducts =>
             {
-                AssertDestination(allProducts, "All products", "/products", "old/destination-21");
+                AssertDestination(allProducts, "All products", "/products", "old/destination-21", anchor: "overview", href: "/products#overview");
                 Assert.Empty(allProducts.Children);
             });
     }
@@ -394,6 +394,8 @@ public sealed class StoryblokClientTests
 
     [Theory]
     [InlineData("""{"story":{"content":{}},"cv":1,"cv":2}""")]
+    [InlineData("""{"story":{"content":{}},"Story":{"content":{}}}""")]
+    [InlineData("""{"story":{"content":{"component":"page","body":[{"component":"hero","headline":"First","Headline":"Second"}]}}}""")]
     [InlineData("""{"story":{"name":"Home","name":"Other","content":{}}}""")]
     [InlineData("""{"story":{"content":{"component":"page","component":"other"}}}""")]
     [InlineData("""{"story":{"content":{"component":"page","body":[{"component":"hero","headline":"First","headline":"Second"}]}}}""")]
@@ -422,6 +424,54 @@ public sealed class StoryblokClientTests
             () => client.Story<JsonObject>().WithSlug("home").LoadAsync());
 
         Assert.Single(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("2025-04-04 09:33", "2025-04-04 09:33", true)]
+    [InlineData("2025-04-04T09:33:00Z", "2025-04-04T09:33:00Z", true)]
+    [InlineData("2025-04-04 09:33", "", false)]
+    [InlineData("2025-04-04 09:33", null, false)]
+    public async Task PublicClientReadsStoryblokAndIsoDatesAndOptionalEmptyValues(
+        string startsAt, string? endsAt, bool hasEnd)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            story = new { content = new { component = "page", starts_at = startsAt, ends_at = endsAt } }
+        });
+        using var handler = new StubHttpHandler(json);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<TestDatedPage>().WithSlug("home").LoadAsync();
+
+        var expected = new DateTime(2025, 4, 4, 9, 33, 0, DateTimeKind.Utc);
+        Assert.NotNull(story);
+        Assert.Equal(expected, story.Content.StartsAt);
+        Assert.Equal(DateTimeKind.Utc, story.Content.StartsAt.Kind);
+        Assert.Equal(hasEnd ? expected : (DateTime?)null, story.Content.EndsAt);
+        if (hasEnd)
+        {
+            Assert.Equal(DateTimeKind.Utc, story.Content.EndsAt!.Value.Kind);
+        }
+    }
+
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    [InlineData("not a date", null)]
+    [InlineData("2025-04-04 09:33", "2025-02-30 09:33")]
+    public async Task PublicClientRejectsInvalidAndNonNullableEmptyDates(string? startsAt, string? endsAt)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            story = new { content = new { component = "page", starts_at = startsAt, ends_at = endsAt } }
+        });
+        using var handler = new StubHttpHandler(json);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        await Assert.ThrowsAnyAsync<JsonException>(
+            () => client.Story<TestDatedPage>().WithSlug("home").LoadAsync());
     }
 
     [Fact]
@@ -882,14 +932,129 @@ public sealed class StoryblokClientTests
         {
             var navigation = Assert.IsType<TestNavigation>(content.MainNavigation);
             var products = navigation.Items[0];
-            Assert.Equal("/products", products.Link?.Href);
+            AssertDestination(products, "Products", "/products", "old/destination-21",
+                anchor: "overview", href: "/products#overview");
             Assert.Equal("Primary metadata", products.Image?.Metadata?["title"].GetString());
             var widgets = Assert.Single(products.Children);
             Assert.Equal("Overflow metadata", widgets.Image?.Metadata?["title"].GetString());
-            Assert.Equal("/products/widgets", widgets.Link?.Href);
-            Assert.Equal("/products/widgets/specs", Assert.Single(widgets.Children).Link?.Href);
+            AssertDestination(widgets, "Widgets", "/products/widgets", "old/destination-22",
+                anchor: "overview", href: "/products/widgets#overview");
+            AssertDestination(Assert.Single(widgets.Children), "Specs", "/products/widgets/specs", "old/destination-23",
+                anchor: "overview", href: "/products/widgets/specs#overview");
             Assert.Null(content.FooterNavigation);
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedRelationOverflowStopsAfterTwoPassesAndEnrichesAssets(bool collection)
+    {
+        const string first = "00000000-0000-4000-8000-000000000011";
+        const string inline = "00000000-0000-4000-8000-000000000012";
+        const string overflow = "00000000-0000-4000-8000-000000000013";
+        const string missing = "00000000-0000-4000-8000-000000000014";
+        const string thirdLevel = "00000000-0000-4000-8000-000000000015";
+        var root = JsonNode.Parse($$$"""
+            {"content":{"component":"page","related":["{{{first}}}","{{{missing}}}"]}}
+            """)!;
+        var primary = new JsonObject
+        {
+            ["cv"] = 1717516800L,
+            ["rel_uuids"] = new JsonArray(JsonValue.Create(first), JsonValue.Create(missing), JsonValue.Create(first))
+        };
+        if (collection)
+        {
+            primary["stories"] = new JsonArray(root);
+        }
+        else
+        {
+            primary["story"] = root;
+        }
+
+        var firstPass = $$$$"""
+            {
+              "stories":[
+                {"uuid":"{{{{first}}}}","content":{"component":"page","related":["{{{{inline}}}}","{{{{overflow}}}}","{{{{missing}}}}"]}}
+              ],
+              "rels":[
+                {"uuid":"{{{{inline}}}}","content":{"component":"page","title":"Inline","related":"{{{{thirdLevel}}}}","image":{"id":701,"fieldtype":"asset"}}}
+              ],
+              "rel_uuids":["{{{{inline}}}}","{{{{overflow}}}}","{{{{overflow}}}}","{{{{missing}}}}","{{{{first}}}}"],
+              "assets":[{"id":701,"meta_data":{"title":"First pass metadata"}}]
+            }
+            """;
+        var secondPass = $$$$"""
+            {
+              "stories":[
+                {"uuid":"{{{{overflow}}}}","content":{"component":"page","title":"Fetched","related":"{{{{thirdLevel}}}}","image":{"id":702,"fieldtype":"asset"}}}
+              ],
+              "rel_uuids":["{{{{thirdLevel}}}}"],
+              "assets":[{"id":702,"meta_data":{"title":"Second pass metadata"}}]
+            }
+            """;
+        Queue<string> payloads = new([primary.ToJsonString(), firstPass, secondPass]);
+        using var handler = new StubHttpHandler(_ =>
+            Task.FromResult(CreateResponse(payloads.Dequeue(), total: ["1"], perPage: ["25"])));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        JsonObject content;
+        if (collection)
+        {
+            var result = await client.Stories<JsonObject>()
+                .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
+                .FromRelease("42").WithCacheVersion(1_717_515_000)
+                .ResolveRelations("page.related").WithResolveLevel(2).ResolveAssets().LoadAsync();
+            content = Assert.Single(result.Stories).Content;
+        }
+        else
+        {
+            var result = await client.Story<JsonObject>().WithSlug("home")
+                .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
+                .FromRelease("42").WithCacheVersion(1_717_515_000)
+                .ResolveRelations("page.related").WithResolveLevel(2).ResolveAssets().LoadAsync();
+            Assert.NotNull(result);
+            content = result.Content;
+        }
+
+        Assert.Equal(3, handler.Requests.Count);
+        var firstRequest = QueryParameters.Decode(handler.Requests[1].Uri.Query);
+        var secondRequest = QueryParameters.Decode(handler.Requests[2].Uri.Query);
+        Assert.Equal($"{first},{missing}", firstRequest["by_uuids"]);
+        Assert.Equal("page.related", firstRequest["resolve_relations"]);
+        Assert.Equal("2", firstRequest["resolve_level"]);
+        Assert.Equal(overflow, secondRequest["by_uuids"]);
+        Assert.DoesNotContain("resolve_relations", secondRequest.Keys);
+        Assert.DoesNotContain("resolve_level", secondRequest.Keys);
+        Assert.All(new[] { firstRequest, secondRequest }, parameters =>
+        {
+            Assert.Equal("draft", parameters["version"]);
+            Assert.Equal("es-co", parameters["language"]);
+            Assert.Equal("es_co", parameters["fallback_lang"]);
+            Assert.Equal("42", parameters["from_release"]);
+            Assert.Equal("1717516800", parameters["cv"]);
+            Assert.Equal("1", parameters["resolve_assets"]);
+        });
+
+        var rootRelations = Assert.IsType<JsonArray>(content["related"]);
+        Assert.Equal(2, rootRelations.Count);
+        Assert.Null(rootRelations[1]);
+        var nested = Assert.IsType<JsonArray>(rootRelations[0]!["related"]);
+        Assert.Collection(nested,
+            node =>
+            {
+                Assert.Equal("Inline", (string?)node!["title"]);
+                Assert.Equal("First pass metadata", (string?)node["image"]!["meta_data"]!["title"]);
+                Assert.Null(node["related"]);
+            },
+            node =>
+            {
+                Assert.Equal("Fetched", (string?)node!["title"]);
+                Assert.Equal("Second pass metadata", (string?)node["image"]!["meta_data"]!["title"]);
+                Assert.Null(node["related"]);
+            },
+            node => Assert.Null(node));
     }
 
     [Fact]
@@ -1103,6 +1268,7 @@ public sealed class StoryblokClientTests
 
         Assert.NotNull(link);
         Assert.Equal("/old", link.CachedUrl);
+        Assert.Null(link.Anchor);
         if (mode == LinkResolution.None)
         {
             Assert.Single(handler.Requests);
@@ -1207,12 +1373,14 @@ public sealed class StoryblokClientTests
         return new StoryblokClient(http, Options.Create(options));
     }
 
-    private static void AssertDestination(TestNavigationItem item, string label, string destination, string cached)
+    private static void AssertDestination(
+        TestNavigationItem item, string label, string destination, string cached, string anchor, string href)
     {
         Assert.Equal(label, item.Label);
         Assert.NotNull(item.Link);
         Assert.Equal(destination, item.Link.ResolvedUrl);
-        Assert.Equal(destination, item.Link.Href);
+        Assert.Equal(anchor, item.Link.Anchor);
+        Assert.Equal(href, item.Link.Href);
         Assert.Equal(cached, item.Link.CachedUrl);
         Assert.Equal("", item.Link.Url);
     }

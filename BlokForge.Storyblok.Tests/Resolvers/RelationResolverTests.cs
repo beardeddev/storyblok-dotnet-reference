@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using BlokForge.Storyblok.Resolvers;
 using BlokForge.Storyblok.Tests.Infrastructure;
@@ -236,5 +237,81 @@ public sealed class RelationResolverTests
         var first = Assert.IsType<JsonObject>(response.Story["content"]!["next"]);
         var second = Assert.IsType<JsonObject>(first["next"]);
         Assert.Null(second["next"]);
+    }
+
+    [Fact]
+    public void DenseMutualRelationsMaterializeOnlyTwoLevels()
+    {
+        string[] ids = [First, Second, Third, "00000000-0000-4000-8000-000000000005"];
+        var response = TestResponses.Parse(JsonSerializer.Serialize(new
+        {
+            story = new { uuid = Root, content = new { component = "node", peers = ids } },
+            rels = ids.Select(id => new
+            {
+                uuid = id,
+                content = new { component = "node", name = id, peers = ids.Where(peer => peer != id) }
+            })
+        }));
+
+        RelationResolver.Resolve(response, ["node.peers"]);
+
+        var firstLevel = Assert.IsType<JsonArray>(response.Story["content"]!["peers"]);
+        Assert.Equal(ids, firstLevel.Select(peer => (string?)peer!["name"]));
+        Assert.All(firstLevel, peer =>
+        {
+            var secondLevel = Assert.IsType<JsonArray>(peer!["peers"]);
+            Assert.Equal(ids.Where(id => id != (string?)peer["name"]),
+                secondLevel.Select(nested => (string?)nested!["name"]));
+            Assert.All(secondLevel, nested =>
+            {
+                var thirdLevel = Assert.IsType<JsonArray>(nested!["peers"]);
+                Assert.Equal(3, thirdLevel.Count);
+                Assert.All(thirdLevel, unresolved => Assert.Null(unresolved));
+            });
+        });
+    }
+
+    [Fact]
+    public void LongChainStopsAfterTwoRelationsEvenInsideDeeplyNestedComponents()
+    {
+        var ids = Enumerable.Range(10, 8).Select(index => $"00000000-0000-4000-8000-{index:D12}").ToArray();
+        var json = $$$"""
+            {"story":{"uuid":"{{{Root}}}","content":{"component":"page","body":[
+              {"component":"section","columns":[{"component":"column","blocks":[
+                {"component":"node","next":"{{{ids[0]}}}"}
+              ]}]}
+            ]} } }
+            """;
+        var root = JsonNode.Parse(json)!["story"]!;
+        var relations = JsonSerializer.SerializeToNode(ids.Select((id, index) => new
+        {
+            uuid = id,
+            content = new { component = "node", name = id, next = ids.ElementAtOrDefault(index + 1) }
+        }))!.AsArray();
+
+        RelationResolver.Resolve([root.AsObject()], relations, ["node.next"]);
+
+        var nested = root["content"]!["body"]![0]!["columns"]![0]!["blocks"]![0]!;
+        var first = Assert.IsType<JsonObject>(nested["next"]);
+        Assert.Equal(ids[0], (string?)first["name"]);
+        var second = Assert.IsType<JsonObject>(first["next"]);
+        Assert.Equal(ids[1], (string?)second["name"]);
+        Assert.True(second.ContainsKey("next"));
+        Assert.Null(second["next"]);
+    }
+
+    [Fact]
+    public void RelationResolutionPropagatesCancellationWithoutMutatingStory()
+    {
+        var response = TestResponses.Parse(TestResponses.Read("settings"));
+        var original = response.Story.DeepClone();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var exception = Assert.Throws<OperationCanceledException>(
+            () => RelationResolver.Resolve(response, ["settings.main_navigation"], cancellation.Token));
+
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
+        Assert.True(JsonNode.DeepEquals(original, response.Story));
     }
 }

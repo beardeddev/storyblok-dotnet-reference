@@ -11,16 +11,27 @@ namespace BlokForge.Storyblok.Resolvers;
 /// <remarks>
 /// See <see href="https://www.storyblok.com/docs/concepts/references">
 /// Storyblok References</see> for details about relation fields.
+/// Relation expansion is limited to two levels to match Storyblok's
+/// native resolution capabilities and prevent excessive memory usage
+/// when resolving densely interconnected stories.
 /// </remarks>
 internal static class RelationResolver
 {
-    public static void Resolve(StoryResponse response, IReadOnlyList<string> fields)
+    /// <summary>
+    /// Maximum number of relation transitions from the root story.
+    /// Nested component depth does not count towards this limit.
+    /// </summary>
+    private const int MaxRelationDepth = 2;
+    
+    public static void Resolve(StoryResponse response, IReadOnlyList<string> fields, CancellationToken cancellationToken = default)
     {
-        Resolve([response.Story], response.Relations, fields);
+        Resolve([response.Story], response.Relations, fields, cancellationToken);
     }
 
-    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? relations, IReadOnlyList<string> fields)
+    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? relations, IReadOnlyList<string> fields, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (fields.Count == 0 || stories.Count == 0)
         {
             return;
@@ -31,6 +42,8 @@ internal static class RelationResolver
 
         foreach (var story in stories)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var visited = new HashSet<Guid>();
 
             if (TryGetUuid(story["uuid"], out var storyUuid))
@@ -38,7 +51,7 @@ internal static class RelationResolver
                 visited.Add(storyUuid);
             }
 
-            ResolveNode(story["content"], relationIndex, relationFields, visited);
+            ResolveNode(story["content"], relationIndex, relationFields, visited, MaxRelationDepth, cancellationToken);
         }
     }
 
@@ -68,8 +81,12 @@ internal static class RelationResolver
         JsonNode? node,
         IReadOnlyDictionary<Guid, JsonObject> relations,
         IReadOnlySet<string> fields,
-        HashSet<Guid> visited)
+        HashSet<Guid> visited,
+        int remainingDepth,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         switch (node)
         {
             case JsonObject obj:
@@ -82,20 +99,11 @@ internal static class RelationResolver
 
                     if (component is not null && fields.Contains(field))
                     {
-                        ResolveField(
-                            obj,
-                            property.Key,
-                            relations,
-                            fields,
-                            visited);
+                        ResolveField(obj, property.Key, relations, fields, visited, remainingDepth, cancellationToken);
                     }
                     else
                     {
-                        ResolveNode(
-                            property.Value,
-                            relations,
-                            fields,
-                            visited);
+                        ResolveNode(property.Value, relations, fields, visited, remainingDepth, cancellationToken);
                     }
                 }
 
@@ -106,7 +114,7 @@ internal static class RelationResolver
             {
                 foreach (var item in array)
                 {
-                    ResolveNode(item, relations, fields, visited);
+                    ResolveNode(item, relations, fields, visited, remainingDepth, cancellationToken);
                 }
 
                 break;
@@ -119,7 +127,9 @@ internal static class RelationResolver
         string propertyName,
         IReadOnlyDictionary<Guid, JsonObject> relations,
         IReadOnlySet<string> fields,
-        HashSet<Guid> visited)
+        HashSet<Guid> visited,
+        int remainingDepth,
+        CancellationToken cancellationToken)
     {
         var value = parent[propertyName];
 
@@ -128,11 +138,7 @@ internal static class RelationResolver
             for (var i = 0; i < array.Count; i++)
             {
                 var reference = array[i];
-                var resolved = ResolveReference(
-                    reference,
-                    relations,
-                    fields,
-                    visited);
+                var resolved = ResolveReference(reference, relations, fields, visited, remainingDepth, cancellationToken);
 
                 if (!ReferenceEquals(reference, resolved))
                 {
@@ -142,11 +148,7 @@ internal static class RelationResolver
         }
         else
         {
-            var resolved = ResolveReference(
-                value,
-                relations,
-                fields,
-                visited);
+            var resolved = ResolveReference(value, relations, fields, visited, remainingDepth, cancellationToken);
 
             if (!ReferenceEquals(value, resolved))
             {
@@ -159,15 +161,24 @@ internal static class RelationResolver
         JsonNode? reference,
         IReadOnlyDictionary<Guid, JsonObject> relations,
         IReadOnlySet<string> fields,
-        HashSet<Guid> visited)
+        HashSet<Guid> visited,
+        int remainingDepth,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (reference is JsonObject materialized)
         {
-            ResolveNode(materialized, relations, fields, visited);
+            if (remainingDepth > 0)
+            {
+                ResolveNode(materialized, relations, fields, visited, remainingDepth - 1, cancellationToken);
+            }
+
             return materialized;
         }
 
-        if (!TryGetUuid(reference, out var uuid) ||
+        if (remainingDepth <= 0 ||
+            !TryGetUuid(reference, out var uuid) ||
             !relations.TryGetValue(uuid, out var content) ||
             !visited.Add(uuid))
         {
@@ -178,7 +189,7 @@ internal static class RelationResolver
         {
             var resolved = content.DeepClone();
 
-            ResolveNode(resolved, relations, fields, visited);
+            ResolveNode(resolved, relations, fields, visited, remainingDepth - 1, cancellationToken);
 
             return resolved;
         }

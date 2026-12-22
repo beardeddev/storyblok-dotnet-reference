@@ -65,12 +65,23 @@ public abstract record StoryQueryBase
     /// Specifies relation fields to resolve using component.field notation.
     /// API parameter: resolve_relations.
     /// </summary>
+    /// <remarks>
+    /// Relation expansion is limited to two levels, in accordance with
+    /// Storyblok's native relation resolution capabilities.
+    /// References beyond this depth remain unresolved.
+    /// </remarks>
     public IReadOnlyList<string> ResolveRelations { get; init; } = [];
 
     /// <summary>
-    /// Controls second-level relation resolution.
+    /// Forces second-level relation resolution when the first-level
+    /// relation threshold is exceeded.
     /// API parameter: resolve_level.
     /// </summary>
+    /// <remarks>
+    /// The supported explicit value is 2.
+    /// This parameter controls server-side relation retrieval
+    /// and does not change the SDK's maximum relation expansion depth.
+    /// </remarks>
     public int? ResolveLevel { get; init; }
 
     /// <summary>

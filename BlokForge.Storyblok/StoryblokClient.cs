@@ -41,8 +41,9 @@ public sealed class StoryblokClient : IStoryblokClient
             AllowDuplicateProperties = false
         };
         
-        _serializerOptions.Converters.Add(
-            new ComponentJsonConverter(_options.Components));
+        _serializerOptions.Converters.Add(new StoryblokDateTimeConverter());
+        _serializerOptions.Converters.Add(new NullableStoryblokDateTimeConverter());
+        _serializerOptions.Converters.Add(new ComponentJsonConverter(_options.Components));
     }
 
     /// <inheritdoc />
@@ -92,7 +93,7 @@ public sealed class StoryblokClient : IStoryblokClient
             storyResponse.LinkUuids,
             cancellationToken);
 
-        RelationResolver.Resolve([storyResponse.Story], references.Relations, query.ResolveRelations);
+        RelationResolver.Resolve([storyResponse.Story], references.Relations, query.ResolveRelations, cancellationToken);
         LinkResolver.Resolve([storyResponse.Story], references.Links); 
         AssetResolver.Resolve([storyResponse.Story], references.Assets, query.ResolveAssets);
         
@@ -161,7 +162,7 @@ public sealed class StoryblokClient : IStoryblokClient
             storiesResponse.LinkUuids,
             cancellationToken);
 
-        RelationResolver.Resolve(storyNodes, references.Relations, query.ResolveRelations);
+        RelationResolver.Resolve(storyNodes, references.Relations, query.ResolveRelations, cancellationToken);
         LinkResolver.Resolve(storyNodes, references.Links);
         AssetResolver.Resolve(storyNodes, references.Assets, query.ResolveAssets);
 
@@ -219,6 +220,8 @@ public sealed class StoryblokClient : IStoryblokClient
                 AllowDuplicateProperties = false
             },
             cancellationToken);
+        
+        ValidatePropertyNames(document.RootElement, cancellationToken);
 
         return document.RootElement
                    .Deserialize<TResponse>(_serializerOptions)
@@ -249,5 +252,40 @@ public sealed class StoryblokClient : IStoryblokClient
 
         throw new InvalidDataException(
             $"Storyblok returned a missing or invalid '{name}' header.");
+    }
+    
+    private static void ValidatePropertyNames(JsonElement element, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+            {
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var property in element.EnumerateObject())
+                {
+                    if (!names.Add(property.Name))
+                    {
+                        throw new JsonException($"Ambiguous JSON property name '{property.Name}'.");
+                    }
+
+                    ValidatePropertyNames(property.Value, cancellationToken);
+                }
+
+                break;
+            }
+
+            case JsonValueKind.Array:
+            {
+                foreach (var item in element.EnumerateArray())
+                {
+                    ValidatePropertyNames(item, cancellationToken);
+                }
+
+                break;
+            }
+        }
     }
 }

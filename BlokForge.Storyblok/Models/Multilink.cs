@@ -73,12 +73,35 @@ public sealed class Multilink
     [JsonIgnore]
     public string? Href => LinkType switch
     {
-        "story" => ResolvedUrl,
-        "email" => string.IsNullOrWhiteSpace(Email)
-            ? null
-            : $"mailto:{Email}",
+        "story" => GetStoryHref(),
+        "email" => string.IsNullOrWhiteSpace(Email) ? null : $"mailto:{Email}",
         "url" => Url,
         "asset" => Url,
         _ => null
     };
+    
+    private string? GetStoryHref()
+    {
+        if (string.IsNullOrWhiteSpace(ResolvedUrl))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(Anchor))
+        {
+            return ResolvedUrl;
+        }
+
+        var anchor = Anchor.TrimStart('#');
+
+        if (anchor.Length == 0)
+        {
+            return ResolvedUrl;
+        }
+
+        var fragmentIndex = ResolvedUrl.IndexOf('#');
+        var destination = fragmentIndex >= 0 ? ResolvedUrl[..fragmentIndex] : ResolvedUrl;
+
+        return $"{destination}#{Uri.EscapeDataString(anchor)}";
+    }
 }

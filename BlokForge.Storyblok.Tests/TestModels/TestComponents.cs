@@ -59,3 +59,12 @@ public sealed class TestTeaser : Component
     [JsonPropertyName("cta")]
     public Multilink? Cta { get; init; }
 }
+
+public sealed class TestDatedPage : Component
+{
+    [JsonPropertyName("starts_at")]
+    public DateTime StartsAt { get; init; }
+
+    [JsonPropertyName("ends_at")]
+    public DateTime? EndsAt { get; init; }
+}
