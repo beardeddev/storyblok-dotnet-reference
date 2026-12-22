@@ -1,0 +1,221 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BlokForge.Storyblok.Models;
+using BlokForge.Storyblok.Queries;
+
+namespace BlokForge.Storyblok.Resolvers;
+
+/// <summary>
+/// Retrieves additional stories required for overflow
+/// relation and link resolution.
+/// </summary>
+internal sealed class ReferenceEnricher
+{
+    private readonly Func<StoriesQuery, CancellationToken, Task<StoriesResponse>> _fetchStoriesAsync;
+
+    public ReferenceEnricher(Func<StoriesQuery, CancellationToken, Task<StoriesResponse>> fetchStoriesAsync)
+    {
+        ArgumentNullException.ThrowIfNull(fetchStoriesAsync);
+
+        _fetchStoriesAsync = fetchStoriesAsync;
+    }
+    
+    public async Task<(JsonArray? Relations, JsonArray? Links)> EnrichReferencesAsync(
+        StoriesQuery query,
+        JsonArray? relations,
+        JsonArray? links,
+        IReadOnlyList<Guid>? relationUuids,
+        IReadOnlyList<Guid>? linkUuids,
+        CancellationToken cancellationToken)
+    {
+        var references = await EnrichRelationsAsync(
+            query, relations, links, relationUuids, cancellationToken);
+
+        var pendingLinkUuids = (linkUuids ?? []).Concat(references.LinkUuids);
+
+        var completedLinks = await EnrichLinksAsync(
+            query, references.Links, pendingLinkUuids, cancellationToken);
+
+        return (references.Relations, completedLinks);
+    }
+
+    private async Task<(JsonArray? Relations, JsonArray? Links, IReadOnlyList<Guid> LinkUuids)> EnrichRelationsAsync(
+        StoriesQuery query,
+        JsonArray? relations,
+        JsonArray? links,
+        IReadOnlyList<Guid>? relationUuids,
+        CancellationToken cancellationToken) 
+    {
+        if (query.ResolveRelations.Count == 0 || relationUuids is not { Count: > 0 })
+        {
+            return (relations, links, []);
+        }
+
+        var completedRelations = relations?.DeepClone().AsArray() ?? new JsonArray();
+        var completedLinks = links?.DeepClone().AsArray() ?? new JsonArray();
+
+        var existingUuids = new HashSet<Guid>();
+        var linkUuids = new HashSet<Guid>();
+
+        foreach (var relation in completedRelations.OfType<JsonObject>())
+        {
+            if (TryGetStoryUuid(relation, out var uuid) &&
+                relation["content"] is JsonObject)
+            {
+                existingUuids.Add(uuid);
+            }
+        }
+
+        var missingUuids = relationUuids
+            .Where(uuid => uuid != Guid.Empty && !existingUuids.Contains(uuid))
+            .Distinct();
+
+        foreach (var batch in missingUuids.Chunk(50))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var batchQuery = new StoriesQuery
+            {
+                Version = query.Version,
+                Language = query.Language,
+                FallbackLanguage = query.FallbackLanguage,
+                CacheVersion = query.CacheVersion,
+                FromRelease = query.FromRelease,
+                Uuids = batch,
+                PageSize = batch.Length,
+                ResolveLinks = query.ResolveLinksInRelations
+                    ? query.ResolveLinks
+                    : LinkResolution.None,
+                ResolveLinksLevel = query.ResolveLinksInRelations
+                    ? query.ResolveLinksLevel
+                    : null
+            };
+
+            var result = await _fetchStoriesAsync(batchQuery, cancellationToken);
+            var requestedUuids = batch.ToHashSet();
+
+            foreach (var node in result.Stories)
+            {
+                if (node is not JsonObject story ||
+                    story["content"] is not JsonObject ||
+                    !TryGetStoryUuid(story, out var uuid))
+                {
+                    throw new JsonException("Invalid related story returned by Storyblok.");
+                }
+
+                if (!requestedUuids.Contains(uuid))
+                {
+                    throw new JsonException("Storyblok returned an unexpected related story.");
+                }
+
+                if (existingUuids.Add(uuid))
+                {
+                    completedRelations.Add(story.DeepClone());
+                }
+            }
+
+            if (result.Links is not null)
+            {
+                foreach (var link in result.Links)
+                {
+                    completedLinks.Add(link?.DeepClone());
+                }
+            }
+            
+            if (query.ResolveLinksInRelations && result.LinkUuids is not null)
+            {
+                linkUuids.UnionWith(result.LinkUuids);
+            }
+        }
+
+        return (completedRelations, completedLinks, linkUuids.ToArray());
+    }
+    
+    private async Task<JsonArray?> EnrichLinksAsync(
+        StoriesQuery query, 
+        JsonArray? links,
+        IEnumerable<Guid> linkUuids,
+        CancellationToken cancellationToken)
+    {
+        if (query.ResolveLinks == LinkResolution.None)
+        {
+            return links;
+        }
+
+        var existingUuids = new HashSet<Guid>();
+
+        if (links is not null)
+        {
+            foreach (var link in links.OfType<JsonObject>())
+            {
+                if (TryGetStoryUuid(link, out var uuid))
+                {
+                    existingUuids.Add(uuid);
+                }
+            }
+        }
+
+        var missingUuids = linkUuids
+            .Where(uuid => uuid != Guid.Empty && !existingUuids.Contains(uuid))
+            .Distinct()
+            .ToArray();
+
+        if (missingUuids.Length == 0)
+        {
+            return links;
+        }
+
+        var completedLinks = links?.DeepClone().AsArray() ?? new JsonArray();
+
+        foreach (var batch in missingUuids.Chunk(50))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var batchQuery = new StoriesQuery
+            {
+                Version = query.Version,
+                Language = query.Language,
+                FallbackLanguage = query.FallbackLanguage,
+                CacheVersion = query.CacheVersion,
+                FromRelease = query.FromRelease,
+                Uuids = batch,
+                PageSize = batch.Length
+            };
+
+            var result = await _fetchStoriesAsync(batchQuery, cancellationToken);
+            var requestedUuids = batch.ToHashSet();
+
+            foreach (var node in result.Stories)
+            {
+                if (node is not JsonObject story ||
+                    story["content"] is not JsonObject ||
+                    !TryGetStoryUuid(story, out var uuid))
+                {
+                    throw new JsonException("Invalid linked story returned by Storyblok.");
+                }
+
+                if (!requestedUuids.Contains(uuid))
+                {
+                    throw new JsonException("Storyblok returned an unexpected linked story.");
+                }
+
+                if (existingUuids.Add(uuid))
+                {
+                    completedLinks.Add(story.DeepClone());
+                }
+            }
+        }
+
+        return completedLinks;
+    }
+    
+    private static bool TryGetStoryUuid(JsonObject story, out Guid uuid)
+    {
+        uuid = Guid.Empty;
+
+        return story["uuid"] is JsonValue value &&
+               value.TryGetValue<string>(out var text) &&
+               Guid.TryParse(text, out uuid) &&
+               uuid != Guid.Empty;
+    }
+}

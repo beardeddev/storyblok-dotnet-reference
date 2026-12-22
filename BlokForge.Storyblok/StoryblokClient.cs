@@ -18,6 +18,7 @@ public sealed class StoryblokClient : IStoryblokClient
 {
     private readonly HttpClient _httpClient;
     private readonly StoryblokOptions _options;
+    private readonly ReferenceEnricher _referenceEnricher;
 
     private readonly JsonSerializerOptions _serializerOptions;
 
@@ -32,6 +33,7 @@ public sealed class StoryblokClient : IStoryblokClient
     {
         _httpClient = httpClient;
         _options = options.Value;
+        _referenceEnricher = new ReferenceEnricher(FetchStoriesAsync);
 
         _serializerOptions = new JsonSerializerOptions
         {
@@ -63,13 +65,7 @@ public sealed class StoryblokClient : IStoryblokClient
         response.EnsureSuccessStatusCode();
         
         var storyResponse = await ReadResponseAsync<StoryResponse>(response, cancellationToken);
-
-        if (storyResponse is null)
-        {
-            throw new JsonException(
-                "Storyblok returned an empty response.");
-        }
-
+        
         if (storyResponse.Story is null)
         {
             throw new JsonException("Storyblok response must contain a 'story' object.");
@@ -80,12 +76,32 @@ public sealed class StoryblokClient : IStoryblokClient
             throw new JsonException("Storyblok story must contain a 'content' object.");
         }
 
-        RelationResolver.Resolve(
-            storyResponse,
-            query.ResolveRelations);
+        var resolutionQuery = new StoriesQuery
+        {
+            Version = query.Version,
+            Language = query.Language,
+            FallbackLanguage = query.FallbackLanguage,
+            CacheVersion = storyResponse.CacheVersion > 0
+                ? storyResponse.CacheVersion
+                : query.CacheVersion,
+            FromRelease = query.FromRelease,
+            ResolveRelations = query.ResolveRelations,
+            ResolveLinks = query.ResolveLinks,
+            ResolveLinksLevel = query.ResolveLinksLevel,
+            ResolveLinksInRelations = query.ResolveLinksInRelations
+        };
 
-        LinkResolver.Resolve(storyResponse);
+        var references = await _referenceEnricher.EnrichReferencesAsync(
+            resolutionQuery,
+            storyResponse.Relations,
+            storyResponse.Links,
+            storyResponse.RelationUuids,
+            storyResponse.LinkUuids,
+            cancellationToken);
 
+        RelationResolver.Resolve([storyResponse.Story], references.Relations, query.ResolveRelations);
+        LinkResolver.Resolve([storyResponse.Story], references.Links);
+        
         return storyResponse.Story.Deserialize<Story<T>>(
             _serializerOptions)
             ?? throw new JsonException(
@@ -135,8 +151,23 @@ public sealed class StoryblokClient : IStoryblokClient
             storyNodes.Add(story);
         }
 
-        RelationResolver.Resolve(storyNodes, storiesResponse.Relations, query.ResolveRelations);
-        LinkResolver.Resolve(storyNodes, storiesResponse.Links);
+        var resolutionQuery = query with
+        {
+            CacheVersion = storiesResponse.CacheVersion > 0
+                ? storiesResponse.CacheVersion
+                : query.CacheVersion
+        };
+
+        var references = await _referenceEnricher.EnrichReferencesAsync(
+            resolutionQuery,
+            storiesResponse.Relations,
+            storiesResponse.Links,
+            storiesResponse.RelationUuids,
+            storiesResponse.LinkUuids,
+            cancellationToken);
+
+        RelationResolver.Resolve(storyNodes, references.Relations, query.ResolveRelations);
+        LinkResolver.Resolve(storyNodes, references.Links);
 
         var stories = new List<Story<T>>(storyNodes.Count);
 
@@ -157,6 +188,24 @@ public sealed class StoryblokClient : IStoryblokClient
             Page = query.Page,
             PageSize = ReadPaginationHeader(response, "per_page", 1)
         };
+    }
+    
+    private async Task<StoriesResponse> FetchStoriesAsync(StoriesQuery query, CancellationToken cancellationToken)
+    {
+        var requestUri = StoriesQueryStringBuilder.Build(query, _options.AccessToken);
+
+        using var response = await _httpClient.GetAsync(requestUri, cancellationToken);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await ReadResponseAsync<StoriesResponse>(response, cancellationToken);
+
+        if (result.Stories is null)
+        {
+            throw new JsonException("Storyblok response must contain a 'stories' array.");
+        }
+
+        return result;
     }
     
     private async Task<TResponse> ReadResponseAsync<TResponse>(

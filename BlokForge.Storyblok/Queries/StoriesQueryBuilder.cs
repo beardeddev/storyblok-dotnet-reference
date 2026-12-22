@@ -278,6 +278,16 @@ public sealed class StoriesQueryBuilder<T>
     {
         return SetUuids(uuids, true);
     }
+    
+    /// <summary>
+    /// Retrieves stories from release
+    /// </summary>
+    public StoriesQueryBuilder<T> FromRelease(string? releaseId)
+    {
+        _query = _query with { FromRelease = releaseId };
+
+        return this;
+    }
 
     private StoriesQueryBuilder<T> SetUuids(Guid[] uuids, bool preserveOrder)
     {

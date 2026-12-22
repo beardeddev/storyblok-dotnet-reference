@@ -76,6 +76,8 @@ internal static class StoriesQueryStringBuilder
             Add(parameters, parameterName, string.Join(",",
                 query.Uuids.Select(uuid => uuid.ToString("D"))));
         }
+        
+        Add(parameters, "from_release", query.FromRelease);
 
         var queryString = string.Join("&",
             parameters.Select(parameter =>

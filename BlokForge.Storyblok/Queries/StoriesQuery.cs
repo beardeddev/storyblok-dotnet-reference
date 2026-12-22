@@ -120,4 +120,10 @@ public sealed record StoriesQuery
     /// API parameter: by_uuids_ordered.
     /// </summary>
     public bool PreserveUuidOrder { get; init; }
+    
+    /// <summary>
+    /// Specifies the release from which to retrieve stories.
+    /// API parameter: from_release.
+    /// </summary>
+    public string? FromRelease { get; init; }
 }

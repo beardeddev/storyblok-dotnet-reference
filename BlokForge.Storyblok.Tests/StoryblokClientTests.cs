@@ -714,22 +714,411 @@ public sealed class StoryblokClientTests
         Assert.Empty(handler.Requests);
     }
 
-    private static StubHttpHandler CreateCollectionHandler(string json, string[]? total, string[]? perPage) =>
-        new(_ =>
+    [Theory]
+    [InlineData(false, 1_717_516_800L)]
+    [InlineData(false, 0L)]
+    [InlineData(true, 1_717_516_800L)]
+    [InlineData(true, 0L)]
+    public async Task OverflowFetchPreservesRequestContextAndResolvesLinksReportedByFetchedRelations(
+        bool collection, long responseCacheVersion)
+    {
+        const long requestedCacheVersion = 1_717_515_000;
+        var response = JsonNode.Parse(TestResponses.Read("settings"))!.AsObject();
+        var root = response["story"]!.DeepClone();
+        var relation = response["rels"]![0]!.DeepClone();
+        var uuid = (string)relation["uuid"]!;
+        var inlineLinks = response["links"]!.AsArray();
+        var fetchedLinks = new JsonArray(inlineLinks[0]!.DeepClone());
+        var specsUuid = (string)inlineLinks[2]!["uuid"]!;
+        inlineLinks.RemoveAt(2);
+        inlineLinks.RemoveAt(0);
+        response.Remove("rels");
+        response["rel_uuids"] = new JsonArray(JsonValue.Create(uuid));
+        response["cv"] = responseCacheVersion;
+        if (collection)
         {
-            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
-            if (total is not null)
-            {
-                response.Headers.Add("total", total);
-            }
+            response.Remove("story");
+            var second = root.DeepClone();
+            second["id"] = 3_000_000_003;
+            second["uuid"] = "00000000-0000-4000-8000-000000000003";
+            response["stories"] = new JsonArray(root, second);
+        }
 
-            if (perPage is not null)
-            {
-                response.Headers.Add("per_page", perPage);
-            }
-
-            return Task.FromResult(response);
+        var fetched = new JsonObject
+        {
+            ["stories"] = new JsonArray(relation),
+            ["links"] = fetchedLinks,
+            ["link_uuids"] = new JsonArray(JsonValue.Create(specsUuid))
+        };
+        var fetchedDestinations = JsonSerializer.Serialize(new
+        {
+            stories = new[] { new { uuid = specsUuid, path = "/products/widgets/specs", content = new { component = "page" } } }
         });
+        Queue<string> payloads = new([response.ToJsonString(), fetched.ToJsonString(), fetchedDestinations]);
+        using var handler = new StubHttpHandler(_ =>
+            Task.FromResult(CreateResponse(payloads.Dequeue(), total: [collection ? "2" : "1"], perPage: ["25"])));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        IReadOnlyList<TestSiteSettings> contents;
+        if (collection)
+        {
+            var stories = await client.Stories<TestSiteSettings>()
+                .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
+                .FromRelease("42").WithCacheVersion(requestedCacheVersion)
+                .ResolveRelations("settings.main_navigation", "settings.footer_navigation").ResolveLinks()
+                .WithResolveLinksLevel(2).ResolveLinksInRelations().LoadAsync();
+            contents = stories.Stories.Select(story => story.Content).ToArray();
+        }
+        else
+        {
+            var story = await client.Story<TestSiteSettings>().WithSlug("_system/_settings")
+                .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
+                .FromRelease("42").WithCacheVersion(requestedCacheVersion)
+                .ResolveRelations("settings.main_navigation", "settings.footer_navigation").ResolveLinks()
+                .WithResolveLinksLevel(2).ResolveLinksInRelations().LoadAsync();
+            Assert.NotNull(story);
+            contents = [story.Content];
+        }
+
+        Assert.Equal(3, handler.Requests.Count);
+        foreach (var request in handler.Requests.Skip(1))
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/v2/cdn/stories", request.Uri.AbsolutePath);
+            var parameters = QueryParameters.Decode(request.Uri.Query);
+            Assert.Equal("1", parameters["per_page"]);
+            Assert.Equal("draft", parameters["version"]);
+            Assert.Equal("es-co", parameters["language"]);
+            Assert.Equal("es_co", parameters["fallback_lang"]);
+            Assert.Equal("42", parameters["from_release"]);
+            Assert.Equal(responseCacheVersion > 0 ? "1717516800" : "1717515000", parameters["cv"]);
+        }
+
+        var relationParameters = QueryParameters.Decode(handler.Requests[1].Uri.Query);
+        Assert.Equal(uuid, relationParameters["by_uuids"]);
+        Assert.Equal("url", relationParameters["resolve_links"]);
+        Assert.Equal("2", relationParameters["resolve_links_level"]);
+        var linkParameters = QueryParameters.Decode(handler.Requests[2].Uri.Query);
+        Assert.Equal(specsUuid, linkParameters["by_uuids"]);
+        Assert.DoesNotContain("resolve_links", linkParameters.Keys);
+        Assert.Equal(collection ? 2 : 1, contents.Count);
+        Assert.All(contents, content =>
+        {
+            var navigation = Assert.IsType<TestNavigation>(content.MainNavigation);
+            var product = navigation.Items[0];
+            Assert.Equal("/products", product.Link?.Href);
+            var widgets = Assert.Single(product.Children);
+            Assert.Equal("/products/widgets", widgets.Link?.Href);
+            Assert.Equal("/products/widgets/specs", Assert.Single(widgets.Children).Link?.Href);
+            Assert.Null(content.FooterNavigation);
+        });
+    }
+
+    [Fact]
+    public async Task OverflowFetchBatchesFiftyOneMissingUuidsAndSkipsDuplicatesAndInlineRelations()
+    {
+        var uuids = Enumerable.Range(1, 51)
+            .Select(index => Guid.Parse($"00000000-0000-4000-8000-{index:D12}"))
+            .ToArray();
+        var inlineUuid = Guid.Parse("00000000-0000-4000-8000-000000000052");
+        var references = uuids.Append(inlineUuid).ToArray();
+        var primary = JsonSerializer.Serialize(new
+        {
+            story = new { content = new { component = "page", authors = references } },
+            rels = new[] { new { uuid = inlineUuid, content = new { name = "Inline" } } },
+            rel_uuids = references.Append(uuids[0]).Append(inlineUuid)
+        });
+        var firstBatch = JsonSerializer.Serialize(new
+        {
+            // The first requested author is unavailable.
+            stories = uuids[1..50].Select(uuid => new { uuid, content = new { name = uuid.ToString() } })
+        });
+        var lastBatch = JsonSerializer.Serialize(new
+        {
+            stories = new[] { new { uuid = uuids[50], content = new { name = "Last batch" } } }
+        });
+        Queue<string> payloads = new([primary, firstBatch, lastBatch]);
+        using var handler = new StubHttpHandler(_ => Task.FromResult(CreateResponse(payloads.Dequeue())));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<JsonObject>().WithSlug("home")
+            .ResolveRelations("page.authors").ResolveLinks().LoadAsync();
+
+        Assert.Equal(3, handler.Requests.Count);
+        var firstParameters = QueryParameters.Decode(handler.Requests[1].Uri.Query);
+        var lastParameters = QueryParameters.Decode(handler.Requests[2].Uri.Query);
+        Assert.Equal(uuids[..50], firstParameters["by_uuids"].Split(',').Select(Guid.Parse).ToArray());
+        Assert.Equal("50", firstParameters["per_page"]);
+        Assert.Equal(uuids[50].ToString(), lastParameters["by_uuids"]);
+        Assert.Equal("1", lastParameters["per_page"]);
+        Assert.DoesNotContain("resolve_links", firstParameters.Keys);
+        Assert.NotNull(story);
+        var authors = Assert.IsType<JsonArray>(story.Content["authors"]);
+        Assert.Equal(references.Length, authors.Count);
+        Assert.Null(authors[0]);
+        for (var index = 1; index < 50; index++)
+        {
+            Assert.Equal(uuids[index].ToString(), (string?)authors[index]!["name"]);
+        }
+
+        Assert.Equal("Last batch", (string?)authors[50]!["name"]);
+        Assert.Equal("Inline", (string?)authors[51]!["name"]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task OverflowFetchSkipsSecondaryRequestsWithoutOverflowUuidsOrRequestedRelations(
+        bool collection, bool resolveRelations)
+    {
+        const string uuid = "00000000-0000-4000-8000-000000000021";
+        var root = JsonNode.Parse($$"""
+            { "content": { "component": "page", "author": "{{uuid}}" } }
+            """)!;
+        var response = new JsonObject();
+        if (collection)
+        {
+            response["stories"] = new JsonArray(root);
+        }
+        else
+        {
+            response["story"] = root;
+        }
+
+        if (!resolveRelations)
+        {
+            response["rel_uuids"] = new JsonArray(JsonValue.Create(uuid));
+        }
+
+        using var handler = CreateCollectionHandler(response.ToJsonString(), total: ["1"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        string[] fields = resolveRelations ? ["page.author"] : [];
+
+        JsonObject content;
+        if (collection)
+        {
+            var stories = await client.Stories<JsonObject>().ResolveRelations(fields).LoadAsync();
+            content = Assert.Single(stories.Stories).Content;
+        }
+        else
+        {
+            var story = await client.Story<JsonObject>().WithSlug("home").ResolveRelations(fields).LoadAsync();
+            Assert.NotNull(story);
+            content = story.Content;
+        }
+
+        Assert.Single(handler.Requests);
+        Assert.Equal(resolveRelations ? null : uuid, (string?)content["author"]);
+    }
+
+    [Fact]
+    public async Task OverflowFetchPropagatesSecondaryHttpFailure()
+    {
+        const string primary = """
+            {
+              "story":{"content":{"component":"page","author":"00000000-0000-4000-8000-000000000021"}},
+              "rel_uuids":["00000000-0000-4000-8000-000000000021"]
+            }
+            """;
+        var requestCount = 0;
+        using var handler = new StubHttpHandler(_ => Task.FromResult(++requestCount == 1
+            ? CreateResponse(primary)
+            : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() => client.Story<JsonObject>()
+            .WithSlug("home").ResolveRelations("page.author").LoadAsync());
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, exception.StatusCode);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task OverflowFetchPropagatesCallerCancellationDuringSecondaryRequest()
+    {
+        const string primary = """
+            {
+              "story":{"content":{"component":"page","author":"00000000-0000-4000-8000-000000000021"}},
+              "rel_uuids":["00000000-0000-4000-8000-000000000021"]
+            }
+            """;
+        var requestCount = 0;
+        var secondaryStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingResponse = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new StubHttpHandler(token =>
+        {
+            if (++requestCount == 1)
+            {
+                return Task.FromResult(CreateResponse(primary));
+            }
+
+            secondaryStarted.SetResult(token);
+            return pendingResponse.Task.WaitAsync(token);
+        });
+        using var http = CreateTransport(handler);
+        using var callerCancellation = new CancellationTokenSource();
+        var client = CreateClient(http);
+
+        var load = client.Story<JsonObject>().WithSlug("home").ResolveRelations("page.author")
+            .LoadAsync(callerCancellation.Token);
+        var secondaryToken = await secondaryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        callerCancellation.Cancel();
+
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => load.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(callerCancellation.Token, exception.CancellationToken);
+        Assert.True(secondaryToken.IsCancellationRequested);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false, LinkResolution.Url)]
+    [InlineData(true, LinkResolution.Url)]
+    [InlineData(false, LinkResolution.None)]
+    [InlineData(true, LinkResolution.None)]
+    public async Task RootLinkOverflowFetchesOnlyWhenLinkResolutionIsEnabled(bool collection, LinkResolution mode)
+    {
+        const string uuid = "00000000-0000-4000-8000-000000000021";
+        var story = JsonNode.Parse($$$"""
+            {
+              "content":{"component":"teaser","cta":{
+                "linktype":"story","id":"{{{uuid}}}","cached_url":"/old","resolved_url":"/unverified"
+              }}
+            }
+            """)!;
+        var primary = new JsonObject { ["link_uuids"] = new JsonArray(JsonValue.Create(uuid)) };
+        if (collection)
+        {
+            primary["stories"] = new JsonArray(story);
+        }
+        else
+        {
+            primary["story"] = story;
+        }
+
+        var secondary = $$$"""
+            {"stories":[{"uuid":"{{{uuid}}}","full_slug":"new/landing","content":{"component":"page"}}]}
+            """;
+        Queue<string> payloads = new([primary.ToJsonString(), secondary]);
+        using var handler = new StubHttpHandler(_ =>
+            Task.FromResult(CreateResponse(payloads.Dequeue(), total: ["1"], perPage: ["25"])));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        Multilink? link;
+        if (collection)
+        {
+            var result = await client.Stories<TestTeaser>().ResolveLinks(mode).LoadAsync();
+            link = Assert.Single(result.Stories).Content.Cta;
+        }
+        else
+        {
+            var result = await client.Story<TestTeaser>().WithSlug("home").ResolveLinks(mode).LoadAsync();
+            Assert.NotNull(result);
+            link = result.Content.Cta;
+        }
+
+        Assert.NotNull(link);
+        Assert.Equal("/old", link.CachedUrl);
+        if (mode == LinkResolution.None)
+        {
+            Assert.Single(handler.Requests);
+            Assert.Null(link.ResolvedUrl);
+            Assert.Null(link.Href);
+        }
+        else
+        {
+            Assert.Equal(2, handler.Requests.Count);
+            var parameters = QueryParameters.Decode(handler.Requests[1].Uri.Query);
+            Assert.Equal(uuid, parameters["by_uuids"]);
+            Assert.Equal("new/landing", link.ResolvedUrl);
+            Assert.Equal("new/landing", link.Href);
+        }
+    }
+
+    [Fact]
+    public async Task LinkOverflowBatchesMissingDestinationsAndKeepsUnavailableLinksUnresolved()
+    {
+        var uuids = Enumerable.Range(1, 51)
+            .Select(index => Guid.Parse($"00000000-0000-4000-8000-{index:D12}"))
+            .ToArray();
+        var inlineUuid = Guid.Parse("00000000-0000-4000-8000-000000000052");
+        var destinations = uuids.Append(inlineUuid).ToArray();
+        var primary = JsonSerializer.Serialize(new
+        {
+            story = new
+            {
+                content = new
+                {
+                    component = "page",
+                    navigation = destinations.Select(id =>
+                        new { id, linktype = "story", cached_url = "/old", resolved_url = "/unverified" })
+                }
+            },
+            links = new[] { new { uuid = inlineUuid, url = "/inline" } },
+            link_uuids = destinations.Append(uuids[0]).Append(inlineUuid)
+        });
+        var firstBatch = JsonSerializer.Serialize(new
+        {
+            // The first requested destination is unavailable.
+            stories = uuids[1..50].Select(uuid => new { uuid, path = $"/linked/{uuid}", content = new { component = "page" } })
+        });
+        var lastBatch = JsonSerializer.Serialize(new
+        {
+            stories = new[] { new { uuid = uuids[50], path = "/last-batch", content = new { component = "page" } } }
+        });
+        Queue<string> payloads = new([primary, firstBatch, lastBatch]);
+        using var handler = new StubHttpHandler(_ => Task.FromResult(CreateResponse(payloads.Dequeue())));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var story = await client.Story<JsonObject>().WithSlug("home").ResolveLinks().LoadAsync();
+
+        Assert.Equal(3, handler.Requests.Count);
+        var firstParameters = QueryParameters.Decode(handler.Requests[1].Uri.Query);
+        var lastParameters = QueryParameters.Decode(handler.Requests[2].Uri.Query);
+        var firstRequested = firstParameters["by_uuids"].Split(',').Select(Guid.Parse).ToArray();
+        var lastRequested = Guid.Parse(lastParameters["by_uuids"]);
+        Assert.Equal(50, firstRequested.Length);
+        Assert.Equal("50", firstParameters["per_page"]);
+        Assert.Equal("1", lastParameters["per_page"]);
+        Assert.Equal(uuids.Order(), firstRequested.Append(lastRequested).Order());
+
+        Assert.NotNull(story);
+        var links = Assert.IsType<JsonArray>(story.Content["navigation"]);
+        Assert.Equal(destinations.Length, links.Count);
+        var missingLink = Assert.IsType<JsonObject>(links[0]);
+        Assert.False(missingLink.ContainsKey("resolved_url"));
+        Assert.Equal("/old", (string?)missingLink["cached_url"]);
+        Assert.Equal($"/linked/{uuids[1]}", (string?)links[1]!["resolved_url"]);
+        Assert.Equal("/last-batch", (string?)links[50]!["resolved_url"]);
+        Assert.Equal("/inline", (string?)links[51]!["resolved_url"]);
+    }
+
+    private static StubHttpHandler CreateCollectionHandler(string json, string[]? total, string[]? perPage) =>
+        new(_ => Task.FromResult(CreateResponse(json, total, perPage)));
+
+    private static HttpResponseMessage CreateResponse(string json, string[]? total = null, string[]? perPage = null)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        if (total is not null)
+        {
+            response.Headers.Add("total", total);
+        }
+
+        if (perPage is not null)
+        {
+            response.Headers.Add("per_page", perPage);
+        }
+
+        return response;
+    }
 
     private static HttpClient CreateTransport(StubHttpHandler handler) =>
         new(handler, disposeHandler: false) { BaseAddress = new Uri("https://delivery.example.test/v2/cdn/") };
