@@ -76,20 +76,11 @@ public sealed class StoryblokClient : IStoryblokClient
             throw new JsonException("Storyblok story must contain a 'content' object.");
         }
 
-        var resolutionQuery = new StoriesQuery
+        var resolutionQuery = query with
         {
-            Version = query.Version,
-            Language = query.Language,
-            FallbackLanguage = query.FallbackLanguage,
             CacheVersion = storyResponse.CacheVersion > 0
                 ? storyResponse.CacheVersion
-                : query.CacheVersion,
-            FromRelease = query.FromRelease,
-            ResolveRelations = query.ResolveRelations,
-            ResolveLinks = query.ResolveLinks,
-            ResolveLinksLevel = query.ResolveLinksLevel,
-            ResolveLinksInRelations = query.ResolveLinksInRelations,
-            ResolveAssets = query.ResolveAssets,
+                : query.CacheVersion
         };
 
         var references = await _referenceEnricher.EnrichReferencesAsync(

@@ -11,6 +11,9 @@ namespace BlokForge.Storyblok.Queries;
 /// </remarks>
 internal static class StoryQueryValidator
 {
+    /// <summary>
+    /// Validates the specified single-story query.
+    /// </summary>
     public static void Validate(StoryQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -22,13 +25,7 @@ internal static class StoryQueryValidator
             throw new ArgumentException("Invalid story version.", nameof(query));
         }
 
-        QueryValidation.ValidateResolution(
-            query.ResolveLinks,
-            query.ResolveLinksLevel,
-            query.ResolveLevel,
-            query.ResolveRelations,
-            query.ResolveLinksInRelations,
-            nameof(query));
+        QueryValidation.ValidateResolution(query);
 
         QueryValidation.ValidateFields(query.IncludingFields, nameof(query.IncludingFields));
         QueryValidation.ValidateFields(query.ExcludingFields, nameof(query.ExcludingFields));
@@ -87,22 +84,6 @@ internal static class StoryQueryValidator
             throw new ArgumentException(
                 "Story slug contains invalid path segments.",
                 nameof(slug));
-        }
-    }
-
-    private static void ValidateFields(
-        IReadOnlyList<string> fields,
-        string propertyName)
-    {
-        ArgumentNullException.ThrowIfNull(fields, propertyName);
-
-        if (fields.Any(field =>
-                string.IsNullOrWhiteSpace(field) ||
-                field.Contains(',')))
-        {
-            throw new ArgumentException(
-                "Field names must be non-empty individual values.",
-                propertyName);
         }
     }
 }

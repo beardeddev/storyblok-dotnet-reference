@@ -8,83 +8,47 @@ namespace BlokForge.Storyblok.Queries;
 /// </summary>
 internal static class StoriesQueryStringBuilder
 {
+    /// <summary>
+    /// Builds a relative request URI for retrieving multiple stories.
+    /// </summary>
     public static string Build(StoriesQuery query, string accessToken)
     {
         StoriesQueryValidator.Validate(query);
-        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
 
-        var parameters = new List<KeyValuePair<string, string>>();
+        var builder = new QueryStringBuilder(query, accessToken);
 
-        Add(parameters, "token", accessToken);
+        builder.Add("starts_with", query.StartsWith);
+        builder.Add("page", query.Page);
+        builder.Add("per_page", query.PageSize);
+        builder.Add("sort_by", string.Join(",", query.SortBy.Select(FormatSort)));
 
-        Add(parameters, "version", query.Version switch
-        {
-            StoryVersion.Published => "published",
-            StoryVersion.Draft => "draft",
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(query.Version))
-        });
-
-        Add(parameters, "content_type", query.ContentType);
-        Add(parameters, "starts_with", query.StartsWith);
-        Add(parameters, "language", query.Language);
-        Add(parameters, "fallback_lang", query.FallbackLanguage);
-        Add(parameters, "cv", query.CacheVersion);
-        Add(parameters, "page", query.Page);
-        Add(parameters, "per_page", query.PageSize);
-        
-        // relations and links
-        Add(parameters, "resolve_links", query.ResolveLinks switch
-        {
-            LinkResolution.None => null,
-            LinkResolution.Url => "url",
-            LinkResolution.Link => "link",
-            LinkResolution.Story => "story",
-            _ => throw new ArgumentOutOfRangeException(nameof(query.ResolveLinks))
-        });
-
-        Add(parameters, "resolve_links_level", query.ResolveLinksLevel);
-        Add(parameters, "resolve_links_in_relations", query.ResolveLinksInRelations);
-        Add(parameters, "resolve_relations", query.ResolveRelations);
-        Add(parameters, "resolve_level", query.ResolveLevel);
-        Add(parameters, "from_release", query.FromRelease);
-        Add(parameters, "resolve_assets", query.ResolveAssets);
-        Add(parameters, "sort_by", string.Join(",", query.SortBy.Select(FormatSort)));
-        
         foreach (var filter in query.Filters)
         {
             var name = $"filter_query[{filter.Field}][{FormatOperator(filter.Operator)}]";
 
-            Add(parameters, name, string.Join(",", filter.Values));
+            builder.Add(name, string.Join(",", filter.Values));
         }
-        
+
         foreach (var filter in query.AnyFilters)
         {
             var name = $"filter_query[__or][][{filter.Field}][{FormatOperator(filter.Operator)}]";
 
-            Add(parameters, name, string.Join(",", filter.Values));
+            builder.Add(name, string.Join(",", filter.Values));
         }
-        
+
         if (query.Ids.Count > 0)
         {
-            Add(parameters, "by_ids", string.Join(",",
-                query.Ids.Select(id => id.ToString(CultureInfo.InvariantCulture))));
+            builder.Add("by_ids", string.Join(",", query.Ids.Select(id => id.ToString(CultureInfo.InvariantCulture))));
         }
 
         if (query.Uuids.Count > 0)
         {
             var parameterName = query.PreserveUuidOrder ? "by_uuids_ordered" : "by_uuids";
 
-            Add(parameters, parameterName, string.Join(",",
-                query.Uuids.Select(uuid => uuid.ToString("D"))));
+            builder.Add(parameterName, string.Join(",", query.Uuids.Select(uuid => uuid.ToString("D"))));
         }
-        
-        var queryString = string.Join("&",
-            parameters.Select(parameter =>
-                $"{Uri.EscapeDataString(parameter.Key)}=" +
-                $"{Uri.EscapeDataString(parameter.Value)}"));
 
-        return $"stories?{queryString}";
+        return $"stories?{builder.Build()}";
     }
 
     private static void Add(
@@ -95,34 +59,6 @@ internal static class StoriesQueryStringBuilder
         if (!string.IsNullOrWhiteSpace(value))
         {
             parameters.Add(new(name, value));
-        }
-    }
-
-    private static void Add(
-        List<KeyValuePair<string, string>> parameters,
-        string name,
-        long? value)
-    {
-        if (value.HasValue)
-        {
-            Add(parameters, name,
-                value.Value.ToString(CultureInfo.InvariantCulture));
-        }
-    }
-    
-    private static void Add(List<KeyValuePair<string, string>> parameters, string name, bool value)
-    {
-        if (value)
-        {
-            Add(parameters, name, "1");
-        }
-    }
-
-    private static void Add(List<KeyValuePair<string, string>> parameters, string name, IReadOnlyList<string> values)
-    {
-        if (values.Count > 0)
-        {
-            Add(parameters, name, string.Join(",", values));
         }
     }
     

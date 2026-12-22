@@ -21,7 +21,7 @@ internal sealed class ReferenceEnricher
     }
     
     public async Task<(JsonArray? Relations, JsonArray? Links, JsonArray? Assets)> EnrichReferencesAsync(
-        StoriesQuery query,
+        StoryQueryBase query,
         JsonArray? relations,
         JsonArray? links,
         JsonArray? assets,
@@ -39,7 +39,7 @@ internal sealed class ReferenceEnricher
     }
 
     private async Task<(JsonArray? Relations, JsonArray? Links, JsonArray? Assets, IReadOnlyList<Guid> LinkUuids)> EnrichRelationsAsync(
-        StoriesQuery query,
+        StoryQueryBase query,
         JsonArray? relations,
         JsonArray? links,
         JsonArray? assets,
@@ -144,7 +144,7 @@ internal sealed class ReferenceEnricher
     }
     
     private async Task<JsonArray?> EnrichLinksAsync(
-        StoriesQuery query, 
+        StoryQueryBase query, 
         JsonArray? links,
         IEnumerable<Guid> linkUuids,
         CancellationToken cancellationToken)
