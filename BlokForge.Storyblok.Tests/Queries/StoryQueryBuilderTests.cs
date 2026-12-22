@@ -295,6 +295,77 @@ public sealed class StoryQueryBuilderTests
         Assert.Equal(1, client.Calls);
     }
 
+    [Fact]
+    public void CollectionBuilderPreservesSortingAndFilteringSnapshots()
+    {
+        string[] categories = ["news", "features"];
+        var builder = new RecordingClient().Stories<TestContent>()
+            .SortBy("slug")
+            .Where("category", FilterOperator.In, categories);
+        var first = builder.Build();
+
+        categories[0] = "changed";
+        var second = builder.SortBy("created_at", SortDirection.Descending)
+            .Where("featured", FilterOperator.Is, "true")
+            .Build();
+
+        Assert.Equal(new StorySort("slug", SortDirection.Ascending), Assert.Single(first.SortBy));
+        var initialFilter = Assert.Single(first.Filters);
+        Assert.Equal("category", initialFilter.Field);
+        Assert.Equal(FilterOperator.In, initialFilter.Operator);
+        Assert.Equal(["news", "features"], initialFilter.Values);
+        Assert.Equal([first.SortBy[0], new StorySort("created_at", SortDirection.Descending)], second.SortBy);
+        Assert.Collection(second.Filters,
+            filter =>
+            {
+                Assert.Equal("category", filter.Field);
+                Assert.Equal(["news", "features"], filter.Values);
+            },
+            filter =>
+            {
+                Assert.Equal("featured", filter.Field);
+                Assert.Equal(FilterOperator.Is, filter.Operator);
+                Assert.Equal("true", Assert.Single(filter.Values));
+            });
+    }
+
+    [Fact]
+    public void WhereAnyAppendsToOneGroupAndCopiesCallerOwnedFiltersAndValues()
+    {
+        string[] categories = ["news", "features"];
+        StoryFilter[] filters = [new("category", FilterOperator.In, categories)];
+        var builder = new RecordingClient().Stories<TestContent>().WhereAny(filters);
+        var first = builder.Build();
+
+        categories[0] = "changed";
+        filters[0] = new StoryFilter("featured", FilterOperator.Is, ["false"]);
+        var second = builder.WhereAny(
+                new StoryFilter("category", FilterOperator.In, ["events"]),
+                new StoryFilter("featured", FilterOperator.Is, ["true"]))
+            .Build();
+
+        var original = Assert.Single(first.AnyFilters);
+        Assert.Equal("category", original.Field);
+        Assert.Equal(FilterOperator.In, original.Operator);
+        Assert.Equal(["news", "features"], original.Values);
+        Assert.Collection(second.AnyFilters,
+            filter => Assert.Equal(original, filter),
+            filter =>
+            {
+                Assert.Equal("category", filter.Field);
+                Assert.Equal(FilterOperator.In, filter.Operator);
+                Assert.Equal("events", Assert.Single(filter.Values));
+            },
+            filter =>
+            {
+                Assert.Equal("featured", filter.Field);
+                Assert.Equal(FilterOperator.Is, filter.Operator);
+                Assert.Equal("true", Assert.Single(filter.Values));
+            });
+        Assert.Empty(first.Filters);
+        Assert.Empty(second.Filters);
+    }
+
     private sealed class TestContent
     {
     }

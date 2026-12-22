@@ -47,6 +47,21 @@ internal static class StoriesQueryStringBuilder
         Add(parameters, "resolve_links_in_relations", query.ResolveLinksInRelations);
         Add(parameters, "resolve_relations", query.ResolveRelations);
         Add(parameters, "resolve_level", query.ResolveLevel);
+        Add(parameters, "sort_by", string.Join(",", query.SortBy.Select(FormatSort)));
+        
+        foreach (var filter in query.Filters)
+        {
+            var name = $"filter_query[{filter.Field}][{FormatOperator(filter.Operator)}]";
+
+            Add(parameters, name, string.Join(",", filter.Values));
+        }
+        
+        foreach (var filter in query.AnyFilters)
+        {
+            var name = $"filter_query[__or][][{filter.Field}][{FormatOperator(filter.Operator)}]";
+
+            Add(parameters, name, string.Join(",", filter.Values));
+        }
 
         var queryString = string.Join("&",
             parameters.Select(parameter =>
@@ -93,5 +108,64 @@ internal static class StoriesQueryStringBuilder
         {
             Add(parameters, name, string.Join(",", values));
         }
+    }
+    
+    private static string FormatSort(StorySort sort)
+    {
+        var parts = new List<string>
+        {
+            sort.Field,
+            sort.Direction switch
+            {
+                SortDirection.Ascending => "asc",
+                SortDirection.Descending => "desc",
+                _ => throw new ArgumentOutOfRangeException(nameof(sort.Direction))
+            }
+        };
+
+        switch (sort.ValueType)
+        {
+            case SortValueType.Integer:
+                parts.Add("int");
+                break;
+
+            case SortValueType.Float:
+                parts.Add("float");
+                break;
+        }
+
+        switch (sort.NullPlacement)
+        {
+            case SortNullPlacement.First:
+                parts.Add("nulls_first");
+                break;
+
+            case SortNullPlacement.Last:
+                parts.Add("nulls_last");
+                break;
+        }
+
+        return string.Join(":", parts);
+    }
+    
+    private static string FormatOperator(FilterOperator filterOperator)
+    {
+        return filterOperator switch
+        {
+            FilterOperator.Is => "is",
+            FilterOperator.In => "in",
+            FilterOperator.NotIn => "not_in",
+            FilterOperator.Like => "like",
+            FilterOperator.NotLike => "not_like",
+            FilterOperator.AnyInArray => "any_in_array",
+            FilterOperator.AllInArray => "all_in_array",
+            FilterOperator.GreaterThanDate => "gt_date",
+            FilterOperator.LessThanDate => "lt_date",
+            FilterOperator.GreaterThanInteger => "gt_int",
+            FilterOperator.LessThanInteger => "lt_int",
+            FilterOperator.GreaterThanFloat => "gt_float",
+            FilterOperator.LessThanFloat => "lt_float",
+            _ => throw new ArgumentOutOfRangeException(nameof(filterOperator))
+        };
     }
 }

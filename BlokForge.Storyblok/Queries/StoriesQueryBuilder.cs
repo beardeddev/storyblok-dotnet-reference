@@ -175,4 +175,69 @@ public sealed class StoriesQueryBuilder<T>
 
         return this;
     }
+    
+    /// <summary>
+    /// Appends a sorting criterion to the query.
+    /// </summary>
+    public StoriesQueryBuilder<T> SortBy(
+        string field,
+        SortDirection direction = SortDirection.Ascending,
+        SortValueType valueType = SortValueType.Default,
+        SortNullPlacement nullPlacement = SortNullPlacement.Default)
+    {
+        var sort = new StorySort(field, direction, valueType, nullPlacement);
+
+        _query = _query with
+        {
+            SortBy = Array.AsReadOnly([.. _query.SortBy, sort])
+        };
+
+        return this;
+    }
+    
+    /// <summary>
+    /// Appends a filter for the specified story content field.
+    /// Filters are combined using logical AND.
+    /// </summary>
+    public StoriesQueryBuilder<T> Where(string field, FilterOperator filterOperator, params string[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+
+        var filter = new StoryFilter(field, filterOperator, Array.AsReadOnly(values.ToArray()));
+
+        _query = _query with
+        {
+            Filters = Array.AsReadOnly(_query.Filters.Append(filter).ToArray())
+        };
+
+        return this;
+    }
+    
+    /// <summary>
+    /// Appends filters to the logical OR group.
+    /// </summary>
+    public StoriesQueryBuilder<T> WhereAny(params StoryFilter[] filters)
+    {
+        ArgumentNullException.ThrowIfNull(filters);
+
+        var copies = new List<StoryFilter>(filters.Length);
+
+        foreach (var filter in filters)
+        {
+            ArgumentNullException.ThrowIfNull(filter);
+            ArgumentNullException.ThrowIfNull(filter.Values);
+
+            copies.Add(filter with
+            {
+                Values = Array.AsReadOnly(filter.Values.ToArray())
+            });
+        }
+
+        _query = _query with
+        {
+            AnyFilters = Array.AsReadOnly(_query.AnyFilters.Concat(copies).ToArray())
+        };
+
+        return this;
+    }
 }

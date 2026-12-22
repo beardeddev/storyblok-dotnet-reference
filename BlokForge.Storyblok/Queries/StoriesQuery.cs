@@ -84,4 +84,22 @@ public sealed record StoriesQuery
     /// Controls second-level relation resolution.
     /// </summary>
     public int? ResolveLevel { get; init; }
+    
+    /// <summary>
+    /// Specifies ordered sorting criteria for the returned stories.
+    /// API parameter: sort_by.
+    /// </summary>
+    public IReadOnlyList<StorySort> SortBy { get; init; } = [];
+    
+    /// <summary>
+    /// Specifies filters applied to story content fields.
+    /// API parameter: filter_query.
+    /// </summary>
+    public IReadOnlyList<StoryFilter> Filters { get; init; } = [];
+    
+    /// <summary>
+    /// Specifies filters combined using logical OR.
+    /// API parameter: filter_query[__or].
+    /// </summary>
+    public IReadOnlyList<StoryFilter> AnyFilters { get; init; } = [];
 }

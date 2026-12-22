@@ -450,7 +450,7 @@ public sealed class StoryblokClientTests
     }
 
     [Fact]
-    public async Task CollectionResolvesSharedRelationsAndLinksForEachStory()
+    public async Task CollectionResolvesSharedRelationsAndLinksWithSortingFilteringAndPagination()
     {
         var response = JsonNode.Parse(TestResponses.Read("settings"))!.AsObject();
         var first = response["story"]!.DeepClone();
@@ -461,11 +461,14 @@ public sealed class StoryblokClientTests
         second["content"]!["featured_link"] = items[0]!["children"]![0]!["link"]!.DeepClone();
         response.Remove("story");
         response["stories"] = new JsonArray(first, second);
-        using var handler = CreateCollectionHandler(response.ToJsonString(), total: ["2"], perPage: ["25"]);
+        using var handler = CreateCollectionHandler(response.ToJsonString(), total: ["5"], perPage: ["2"]);
         using var http = CreateTransport(handler);
         var client = CreateClient(http);
 
         var collection = await client.Stories<JsonObject>()
+            .WithPage(2).WithPageSize(2)
+            .SortBy("name", SortDirection.Descending)
+            .Where("main_navigation", FilterOperator.Is, "not_empty")
             .ResolveRelations("settings.main_navigation")
             .ResolveLinks()
             .ResolveLinksInRelations()
@@ -473,9 +476,16 @@ public sealed class StoryblokClientTests
 
         var request = Assert.Single(handler.Requests);
         var parameters = QueryParameters.Decode(request.Uri.Query);
+        Assert.Equal("2", parameters["page"]);
+        Assert.Equal("2", parameters["per_page"]);
+        Assert.Equal("name:desc", parameters["sort_by"]);
+        Assert.Equal("not_empty", parameters["filter_query[main_navigation][is]"]);
         Assert.Equal("settings.main_navigation", parameters["resolve_relations"]);
         Assert.Equal("url", parameters["resolve_links"]);
         Assert.Equal("1", parameters["resolve_links_in_relations"]);
+        Assert.Equal(5, collection.Total);
+        Assert.Equal(2, collection.Page);
+        Assert.Equal(2, collection.PageSize);
         Assert.Equal(2, collection.Stories.Count);
         var firstContent = collection.Stories[0].Content;
         var secondContent = collection.Stories[1].Content;
@@ -651,6 +661,38 @@ public sealed class StoryblokClientTests
         var builder = client.Stories<TestPage>().WithPageSize(0);
 
         Assert.Throws<ArgumentOutOfRangeException>(nameof(StoriesQuery.PageSize), () => { _ = builder.LoadAsync(); });
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DirectCollectionCallRejectsInvalidSortingOrFilteringBeforeSendingRequest(bool invalidSort)
+    {
+        using var handler = new StubHttpHandler("""{"stories":[]}""");
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = invalidSort
+            ? new StoriesQuery { SortBy = [new("name:desc")] }
+            : new StoriesQuery { Filters = [new("featured", FilterOperator.Is, ["yes"])] };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetStoriesAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void FluentCollectionCallRejectsDuplicateFiltersBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler("""{"stories":[]}""");
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var builder = client.Stories<TestPage>()
+            .Where("category", FilterOperator.In, "news")
+            .Where("category", FilterOperator.In, "features");
+
+        Assert.Throws<ArgumentException>(() => { _ = builder.LoadAsync(); });
 
         Assert.Empty(handler.Requests);
     }

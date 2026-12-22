@@ -76,4 +76,110 @@ public sealed class StoriesQueryStringBuilderTests
         Assert.Equal("page.author,page.topics", parameters["resolve_relations"]);
         Assert.Equal("2", parameters["resolve_level"]);
     }
+
+    [Fact]
+    public void SerializesSortingInPriorityOrderWithNumericTypesAndNullPlacement()
+    {
+        var query = new StoriesQuery
+        {
+            SortBy =
+            [
+                new("slug"),
+                new("name", SortDirection.Descending),
+                new("content.rank", ValueType: SortValueType.Integer, NullPlacement: SortNullPlacement.Last),
+                new("content.price", SortDirection.Descending, SortValueType.Float, SortNullPlacement.First)
+            ]
+        };
+
+        var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+        var parameters = QueryParameters.Decode(request.Split('?', 2)[1]);
+        Assert.Equal("slug:asc,name:desc,content.rank:asc:int:nulls_last,content.price:desc:float:nulls_first",
+            parameters["sort_by"]);
+    }
+
+    [Theory]
+    [InlineData(FilterOperator.Is, "is", "true")]
+    [InlineData(FilterOperator.In, "in", "featured")]
+    [InlineData(FilterOperator.NotIn, "not_in", "archived")]
+    [InlineData(FilterOperator.Like, "like", "*news*")]
+    [InlineData(FilterOperator.NotLike, "not_like", "*draft*")]
+    [InlineData(FilterOperator.AnyInArray, "any_in_array", "featured")]
+    [InlineData(FilterOperator.AllInArray, "all_in_array", "featured")]
+    [InlineData(FilterOperator.GreaterThanDate, "gt_date", "2025-01-01 00:00")]
+    [InlineData(FilterOperator.LessThanDate, "lt_date", "2026-01-01 00:00")]
+    [InlineData(FilterOperator.GreaterThanInteger, "gt_int", "10")]
+    [InlineData(FilterOperator.LessThanInteger, "lt_int", "20")]
+    [InlineData(FilterOperator.GreaterThanFloat, "gt_float", "1.5")]
+    [InlineData(FilterOperator.LessThanFloat, "lt_float", "2.75")]
+    public void SerializesFilterOperator(FilterOperator filterOperator, string wireOperator, string value)
+    {
+        var query = new StoriesQuery { Filters = [new("value", filterOperator, [value])] };
+
+        var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+        var parameters = QueryParameters.Decode(request.Split('?', 2)[1]);
+        Assert.Equal(value, parameters[$"filter_query[value][{wireOperator}]"]);
+    }
+
+    [Fact]
+    public void SerializesMultipleValuesAndEncodesSeparateAndFilterParameters()
+    {
+        var query = new StoriesQuery
+        {
+            Filters =
+            [
+                new("café&tag", FilterOperator.In, ["A+B", "tea & coffee=hot"]),
+                new("price", FilterOperator.GreaterThanFloat, ["1.5"]),
+                new("price", FilterOperator.LessThanFloat, ["9.75"])
+            ]
+        };
+
+        var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+        Assert.Contains("filter_query%5Bcaf%C3%A9%26tag%5D%5Bin%5D=A%2BB%2Ctea%20%26%20coffee%3Dhot", request);
+        var parameters = QueryParameters.Decode(request.Split('?', 2)[1]);
+        Assert.Equal("A+B,tea & coffee=hot", parameters["filter_query[café&tag][in]"]);
+        Assert.Equal("1.5", parameters["filter_query[price][gt_float]"]);
+        Assert.Equal("9.75", parameters["filter_query[price][lt_float]"]);
+        Assert.Equal(7, parameters.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SerializesRepeatedOrFiltersAndKeepsAndFiltersOutsideTheGroup(bool includeAndFilter)
+    {
+        var query = new StoriesQuery
+        {
+            Filters = includeAndFilter ? [new("featured", FilterOperator.Is, ["true"])] : [],
+            AnyFilters =
+            [
+                new("headline", FilterOperator.Like, ["*café & tea*"]),
+                new("headline", FilterOperator.Like, ["*A+B*"]),
+                new("category", FilterOperator.In, ["news", "features"])
+            ]
+        };
+
+        var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+        // Keep duplicate wire keys so both occurrences of the headline filter can be verified.
+        var filters = request.Split('?', 2)[1].Split('&')
+            .Where(parameter => parameter.StartsWith("filter_query", StringComparison.Ordinal))
+            .ToArray();
+        string[] expectedOrFilters =
+        [
+            "filter_query%5B__or%5D%5B%5D%5Bheadline%5D%5Blike%5D=%2Acaf%C3%A9%20%26%20tea%2A",
+            "filter_query%5B__or%5D%5B%5D%5Bheadline%5D%5Blike%5D=%2AA%2BB%2A",
+            "filter_query%5B__or%5D%5B%5D%5Bcategory%5D%5Bin%5D=news%2Cfeatures"
+        ];
+
+        Assert.Equal(expectedOrFilters, filters.Where(parameter =>
+            parameter.StartsWith("filter_query%5B__or%5D", StringComparison.Ordinal)));
+        Assert.Equal(includeAndFilter ? 4 : 3, filters.Length);
+        if (includeAndFilter)
+        {
+            Assert.Contains("filter_query%5Bfeatured%5D%5Bis%5D=true", filters);
+        }
+    }
 }

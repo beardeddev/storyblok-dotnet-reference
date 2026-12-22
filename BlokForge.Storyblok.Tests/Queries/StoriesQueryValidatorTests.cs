@@ -67,4 +67,146 @@ public sealed class StoriesQueryValidatorTests
 
         StoriesQueryValidator.Validate(query);
     }
+
+    [Fact]
+    public void RejectsNullCollectionQueryBeforeReadingSortAndFilterOptions()
+    {
+        Assert.Throws<ArgumentNullException>("query", () => StoriesQueryValidator.Validate(null!));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("name:desc")]
+    [InlineData("name,slug")]
+    [InlineData("name\n")]
+    public void RejectsMalformedSortFields(string? field)
+    {
+        var query = new StoriesQuery { SortBy = [new(field!)] };
+
+        Assert.ThrowsAny<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData((SortDirection)99, SortValueType.Default, SortNullPlacement.Default)]
+    [InlineData(SortDirection.Ascending, (SortValueType)99, SortNullPlacement.Default)]
+    [InlineData(SortDirection.Ascending, SortValueType.Default, (SortNullPlacement)99)]
+    public void RejectsUndefinedSortingOptions(
+        SortDirection direction, SortValueType valueType, SortNullPlacement nullPlacement)
+    {
+        var query = new StoriesQuery { SortBy = [new("name", direction, valueType, nullPlacement)] };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("title[is")]
+    [InlineData("title]")]
+    [InlineData("ti\ttle")]
+    [InlineData("__or")]
+    public void RejectsMalformedFilterFields(string? field)
+    {
+        var query = new StoriesQuery { Filters = [new(field!, FilterOperator.In, ["news"])] };
+
+        Assert.ThrowsAny<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Fact]
+    public void RejectsUndefinedFilterOperator()
+    {
+        var query = new StoriesQuery { Filters = [new("category", (FilterOperator)99, ["news"])] };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Fact]
+    public void RejectsDuplicateFieldAndOperatorEvenWhenValuesDiffer()
+    {
+        var query = new StoriesQuery
+        {
+            Filters =
+            [
+                new("category", FilterOperator.In, ["news"]),
+                new("category", FilterOperator.In, ["features"])
+            ]
+        };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData((object)new string[] { })]
+    [InlineData((object)new string?[] { "news", null })]
+    [InlineData((object)new string[] { "news", "" })]
+    [InlineData((object)new string[] { "news", " " })]
+    [InlineData((object)new string[] { "news,features" })]
+    public void RejectsInvalidFilterValues(string[]? values)
+    {
+        var query = new StoriesQuery { Filters = [new("category", FilterOperator.In, values!)] };
+
+        Assert.ThrowsAny<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("not_empty")]
+    [InlineData("empty_array")]
+    [InlineData("not_empty_array")]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("null")]
+    [InlineData("not_null")]
+    public void AcceptsSupportedIsValues(string value)
+    {
+        var query = new StoriesQuery { Filters = [new("featured", FilterOperator.Is, [value])] };
+
+        StoriesQueryValidator.Validate(query);
+    }
+
+    [Theory]
+    [InlineData((object)new string[] { "yes" })]
+    [InlineData((object)new string[] { "TRUE" })]
+    [InlineData((object)new string[] { "true", "false" })]
+    public void RejectsUnsupportedIsValuesAndMultipleOperands(string[] values)
+    {
+        var query = new StoriesQuery { Filters = [new("featured", FilterOperator.Is, values)] };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData(FilterOperator.GreaterThanDate, "2025-01-01 00:00", "2026-01-01 00:00")]
+    [InlineData(FilterOperator.LessThanDate, "2025-01-01 00:00", "2026-01-01 00:00")]
+    [InlineData(FilterOperator.GreaterThanInteger, "1", "2")]
+    [InlineData(FilterOperator.LessThanInteger, "1", "2")]
+    [InlineData(FilterOperator.GreaterThanFloat, "1.5", "2.5")]
+    [InlineData(FilterOperator.LessThanFloat, "1.5", "2.5")]
+    public void RejectsComparisonFiltersWithMoreThanOneOperand(FilterOperator comparison, string first, string second)
+    {
+        var query = new StoriesQuery { Filters = [new("value", comparison, [first, second])] };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData("headline[like]", FilterOperator.Like, new string[] { "news" })]
+    [InlineData("__or", FilterOperator.In, new string[] { "news" })]
+    [InlineData("category", (FilterOperator)99, new string[] { "news" })]
+    [InlineData("category", FilterOperator.In, new string[] { })]
+    [InlineData("category", FilterOperator.In, new string[] { "news,features" })]
+    [InlineData("featured", FilterOperator.Is, new string[] { "yes" })]
+    [InlineData("featured", FilterOperator.Is, new string[] { "true", "false" })]
+    [InlineData("rank", FilterOperator.GreaterThanInteger, new string[] { "1", "2" })]
+    public void OrFiltersEnforceExistingFieldOperatorAndValueRules(
+        string field, FilterOperator filterOperator, string[] values)
+    {
+        var query = new StoriesQuery { AnyFilters = [new(field, filterOperator, values)] };
+
+        Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
+    }
 }
