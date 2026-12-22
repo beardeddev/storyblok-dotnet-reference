@@ -7,9 +7,9 @@ namespace BlokForge.Storyblok.Resolvers;
 /// </summary>
 internal static class AssetResolver
 {
-    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? assets)
+    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? assets, bool enabled)
     {
-        if (assets is null || assets.Count == 0)
+        if (!enabled || assets is null || assets.Count == 0)
         {
             return;
         }

@@ -24,7 +24,7 @@ public sealed class AssetResolverTests
             ]
             """)!.AsArray();
 
-        AssetResolver.Resolve([story], assets);
+        AssetResolver.Resolve([story], assets, true);
 
         var image = story["content"]!["image"]!;
         var metadata = Assert.IsType<JsonObject>(image["meta_data"]);
@@ -59,7 +59,7 @@ public sealed class AssetResolverTests
             """)!.AsArray();
         var originalAssets = assets.DeepClone();
 
-        AssetResolver.Resolve([first, second], assets);
+        AssetResolver.Resolve([first, second], assets, true);
 
         var images = first["content"]!["body"]![0]!["images"]!;
         var firstMetadata = Assert.IsType<JsonObject>(images[0]!["meta_data"]);
@@ -83,7 +83,7 @@ public sealed class AssetResolverTests
 
         var firstPass = first.DeepClone();
         var secondPass = second.DeepClone();
-        AssetResolver.Resolve([first, second], assets);
+        AssetResolver.Resolve([first, second], assets, true);
 
         Assert.True(JsonNode.DeepEquals(firstPass, first));
         Assert.True(JsonNode.DeepEquals(secondPass, second));
@@ -111,7 +111,7 @@ public sealed class AssetResolverTests
             """)!.AsArray();
         var original = story.DeepClone();
 
-        AssetResolver.Resolve([story], assets);
+        AssetResolver.Resolve([story], assets, true);
 
         Assert.True(JsonNode.DeepEquals(original, story));
     }
