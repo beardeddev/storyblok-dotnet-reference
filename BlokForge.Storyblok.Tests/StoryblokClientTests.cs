@@ -149,6 +149,67 @@ public sealed class StoryblokClientTests
     }
 
     [Fact]
+    public async Task DirectClientCallRejectsInvalidQueryBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoryQuery { Identifier = "news/../home" };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetStoryAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task DirectClientCallRejectsNumericIdWithTrailingNulBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoryQuery
+        {
+            Identifier = "123\u0000",
+            FindBy = StoryFindBy.Id
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetStoryAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void FluentClientCallRejectsInvalidQueryBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var builder = client.Story<TestPage>().WithUuid(Guid.Empty);
+
+        Assert.Throws<ArgumentException>(() => { _ = builder.LoadAsync(); });
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task DirectClientCallRetrievesAndDeserializesStoryForValidQuery()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoryQuery { Identifier = "home" };
+
+        var story = await client.GetStoryAsync<TestPage>(query);
+
+        Assert.EndsWith("/stories/home", Assert.Single(handler.Requests).Uri.AbsolutePath);
+        Assert.NotNull(story);
+        Assert.Equal("home", story.FullSlug);
+        Assert.Collection(story.Content.Body,
+            block => Assert.Equal("Welcome", Assert.IsType<TestHero>(block).Headline),
+            block => Assert.Equal("Featured", Assert.IsType<TestTeaser>(block).Headline));
+    }
+
+    [Fact]
     public async Task NotFoundReturnsNullEvenWhenResponseIsNotJson()
     {
         using var handler = new StubHttpHandler("not JSON", HttpStatusCode.NotFound);

@@ -10,8 +10,7 @@ internal static class StoryQueryStringBuilder
 {
     public static string Build(StoryQuery query, string accessToken)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        ArgumentException.ThrowIfNullOrWhiteSpace(query.Identifier);
+        StoryQueryValidator.Validate(query);
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
 
         var parameters = new List<KeyValuePair<string, string>>();

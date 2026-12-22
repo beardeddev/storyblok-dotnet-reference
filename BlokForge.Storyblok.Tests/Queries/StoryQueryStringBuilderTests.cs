@@ -10,7 +10,6 @@ public sealed class StoryQueryStringBuilderTests
     [InlineData(StoryFindBy.Slug, "news/home", null)]
     [InlineData(StoryFindBy.Id, "3000000000", null)]
     [InlineData(StoryFindBy.Uuid, "00000000-0000-4000-8000-000000000001", "uuid")]
-    [InlineData((StoryFindBy)99, "home", null)]
     public void OnlyUuidLookupAddsFindBy(StoryFindBy mode, string identifier, string? findBy)
     {
         var query = new StoryQuery { Identifier = identifier, FindBy = mode };
@@ -143,14 +142,40 @@ public sealed class StoryQueryStringBuilderTests
     }
 
     [Theory]
-    [InlineData((StoryVersion)99, LinkResolution.None, "Version")]
-    [InlineData(StoryVersion.Published, (LinkResolution)99, "ResolveLinks")]
-    public void RejectsUndefinedVersionAndLinkMode(StoryVersion version, LinkResolution links, string property)
+    [InlineData((StoryVersion)99, LinkResolution.None)]
+    [InlineData(StoryVersion.Published, (LinkResolution)99)]
+    public void RejectsUndefinedVersionAndLinkMode(StoryVersion version, LinkResolution links)
     {
         var query = new StoryQuery { Identifier = "home", Version = version, ResolveLinks = links };
 
-        Assert.Throws<ArgumentOutOfRangeException>(property,
-            () => StoryQueryStringBuilder.Build(query, "fake-token"));
+        Assert.Throws<ArgumentException>(() => StoryQueryStringBuilder.Build(query, "fake-token"));
+    }
+
+    [Fact]
+    public void RejectsUndefinedLookupMode()
+    {
+        var query = new StoryQuery { Identifier = "home", FindBy = (StoryFindBy)99 };
+
+        Assert.Throws<ArgumentException>(() => StoryQueryStringBuilder.Build(query, "fake-token"));
+    }
+
+    [Theory]
+    [InlineData(StoryFindBy.Slug, "news/../home")]
+    [InlineData(StoryFindBy.Id, "9223372036854775808")]
+    [InlineData(StoryFindBy.Uuid, "00000000-0000-0000-0000-000000000000")]
+    public void RejectsInvalidIdentifiersInDirectlyConstructedQueries(StoryFindBy mode, string identifier)
+    {
+        var query = new StoryQuery { Identifier = identifier, FindBy = mode };
+
+        Assert.Throws<ArgumentException>(() => StoryQueryStringBuilder.Build(query, "fake-token"));
+    }
+
+    [Fact]
+    public void RejectsInvalidRelationResolutionLevelInDirectlyConstructedQuery()
+    {
+        var query = new StoryQuery { Identifier = "home", ResolveRelations = ["page.author"], ResolveLevel = 1 };
+
+        Assert.Throws<ArgumentException>(() => StoryQueryStringBuilder.Build(query, "fake-token"));
     }
 
     private static Dictionary<string, string> ReadParameters(string request) =>

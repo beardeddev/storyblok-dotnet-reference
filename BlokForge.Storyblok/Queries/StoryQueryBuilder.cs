@@ -279,31 +279,12 @@ public sealed class StoryQueryBuilder<T>
     /// <summary>
     /// Validates and returns the constructed query.
     /// </summary>
-    /// <exception cref="InvalidOperationException">
+    /// <exception cref="ArgumentException">
     /// The query parameters are invalid or incomplete.
     /// </exception>
     public StoryQuery Build()
     {
-        if (string.IsNullOrWhiteSpace(_query.Identifier))
-        {
-            throw new InvalidOperationException(
-                "A story identifier must be specified.");
-        }
-
-        if (_query.ResolveLinksLevel is not null and not (1 or 2))
-        {
-            throw new InvalidOperationException(
-                "Link resolution level must be 1 or 2.");
-        }
-
-        if (_query.ResolveLinksInRelations &&
-            (_query.ResolveLinks == LinkResolution.None ||
-             _query.ResolveRelations.Count == 0))
-        {
-            throw new InvalidOperationException(
-                "Resolving links in relations requires both " +
-                "link resolution and relation resolution.");
-        }
+        StoryQueryValidator.Validate(_query);
 
         return _query;
     }

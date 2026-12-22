@@ -74,17 +74,17 @@ public sealed class StoryQueryBuilderTests
     [Fact]
     public void FieldCollectionsAreCopiedWhenPassedToBuilder()
     {
-        string[] fields = ["original"];
+        string[] fields = ["page.original"];
         var builder = new RecordingClient().Story<TestContent>().WithSlug("home")
             .ResolveRelations(fields).IncludeFields(fields).ExcludeFields(fields).ExcludeStoryFields(fields);
 
-        fields[0] = "mutated";
+        fields[0] = "page.mutated";
         var query = builder.Build();
 
-        Assert.Equal(["original"], query.ResolveRelations);
-        Assert.Equal(["original"], query.IncludingFields);
-        Assert.Equal(["original"], query.ExcludingFields);
-        Assert.Equal(["original"], query.ExcludingStoryFields);
+        Assert.Equal(["page.original"], query.ResolveRelations);
+        Assert.Equal(["page.original"], query.IncludingFields);
+        Assert.Equal(["page.original"], query.ExcludingFields);
+        Assert.Equal(["page.original"], query.ExcludingStoryFields);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class StoryQueryBuilderTests
     {
         var builder = new RecordingClient().Story<TestContent>();
 
-        Assert.Throws<InvalidOperationException>(() => builder.Build());
+        Assert.Throws<ArgumentException>(() => builder.Build());
     }
 
     [Theory]
@@ -138,7 +138,7 @@ public sealed class StoryQueryBuilderTests
     {
         var builder = new RecordingClient().Story<TestContent>().WithSlug("home").WithResolveLinksLevel(depth);
 
-        Assert.Throws<InvalidOperationException>(() => builder.Build());
+        Assert.Throws<ArgumentException>(() => builder.Build());
     }
 
     [Theory]
@@ -151,21 +151,60 @@ public sealed class StoryQueryBuilderTests
             .ResolveRelations(relations ? ["page.author"] : [])
             .ResolveLinksInRelations();
 
-        Assert.Throws<InvalidOperationException>(() => builder.Build());
+        Assert.Throws<ArgumentException>(() => builder.Build());
     }
 
     [Fact]
-    public void BuildCurrentlyAcceptsEmptyUuidAndUndefinedVersionAndLinkMode()
+    public void BuildRejectsEmptyUuid()
     {
-        var builder = new RecordingClient().Story<TestContent>().WithUuid(Guid.Empty)
-            .WithVersion((StoryVersion)99).ResolveLinks((LinkResolution)99);
+        var builder = new RecordingClient().Story<TestContent>().WithUuid(Guid.Empty);
 
-        var query = builder.Build();
+        Assert.Throws<ArgumentException>(() => builder.Build());
+    }
 
-        Assert.Equal(Guid.Empty.ToString(), query.Identifier);
-        Assert.Equal(StoryFindBy.Uuid, query.FindBy);
-        Assert.Equal((StoryVersion)99, query.Version);
-        Assert.Equal((LinkResolution)99, query.ResolveLinks);
+    [Fact]
+    public void BuildRejectsUndefinedStoryVersion()
+    {
+        var builder = new RecordingClient().Story<TestContent>().WithSlug("home").WithVersion((StoryVersion)99);
+
+        Assert.Throws<ArgumentException>(() => builder.Build());
+    }
+
+    [Fact]
+    public void BuildRejectsUndefinedLinkResolutionMode()
+    {
+        var builder = new RecordingClient().Story<TestContent>().WithSlug("home").ResolveLinks((LinkResolution)99);
+
+        Assert.Throws<ArgumentException>(() => builder.Build());
+    }
+
+    [Fact]
+    public void DependentResolutionOptionsCanBeConfiguredInEitherOrder()
+    {
+        var client = new RecordingClient();
+
+        var prerequisitesFirst = client.Story<TestContent>().WithSlug("home")
+            .ResolveLinks().ResolveRelations("page.author").ResolveLinksInRelations().Build();
+        var prerequisitesLast = client.Story<TestContent>()
+            .ResolveLinksInRelations().ResolveRelations("page.author").ResolveLinks().WithSlug("home").Build();
+
+        Assert.Equal(prerequisitesFirst.Identifier, prerequisitesLast.Identifier);
+        Assert.Equal(LinkResolution.Url, prerequisitesFirst.ResolveLinks);
+        Assert.Equal(prerequisitesFirst.ResolveLinks, prerequisitesLast.ResolveLinks);
+        Assert.Equal(["page.author"], prerequisitesFirst.ResolveRelations);
+        Assert.Equal(prerequisitesFirst.ResolveRelations, prerequisitesLast.ResolveRelations);
+        Assert.True(prerequisitesFirst.ResolveLinksInRelations);
+        Assert.True(prerequisitesLast.ResolveLinksInRelations);
+    }
+
+    [Fact]
+    public void LoadAsyncRejectsInvalidQueryBeforeCallingClient()
+    {
+        var client = new RecordingClient();
+        var builder = client.Story<TestContent>().WithSlug("home").ResolveRelations("author");
+
+        Assert.Throws<ArgumentException>(() => { _ = builder.LoadAsync(); });
+        Assert.Equal(0, client.Calls);
     }
 
     private sealed class TestContent
