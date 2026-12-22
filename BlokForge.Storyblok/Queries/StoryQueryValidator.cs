@@ -19,55 +19,20 @@ internal static class StoryQueryValidator
 
         if (!Enum.IsDefined(query.Version))
         {
-            throw new ArgumentException(
-                "Invalid story version.", nameof(query));
+            throw new ArgumentException("Invalid story version.", nameof(query));
         }
 
-        if (!Enum.IsDefined(query.ResolveLinks))
-        {
-            throw new ArgumentException(
-                "Invalid link resolution mode.", nameof(query));
-        }
+        QueryValidation.ValidateResolution(
+            query.ResolveLinks,
+            query.ResolveLinksLevel,
+            query.ResolveLevel,
+            query.ResolveRelations,
+            query.ResolveLinksInRelations,
+            nameof(query));
 
-        if (query.ResolveLinksLevel is not null and not (1 or 2))
-        {
-            throw new ArgumentException(
-                "Link resolution level must be 1 or 2.", nameof(query));
-        }
-
-        if (query.ResolveLevel is not null and not 2)
-        {
-            throw new ArgumentException(
-                "Relation resolution level must be 2.", nameof(query));
-        }
-
-        ValidateFields(query.ResolveRelations, nameof(query.ResolveRelations));
-        ValidateFields(query.IncludingFields, nameof(query.IncludingFields));
-        ValidateFields(query.ExcludingFields, nameof(query.ExcludingFields));
-        ValidateFields(query.ExcludingStoryFields, nameof(query.ExcludingStoryFields));
-
-        foreach (var field in query.ResolveRelations)
-        {
-            var parts = field.Split('.');
-
-            if (parts.Length != 2 ||
-                parts.Any(string.IsNullOrWhiteSpace))
-            {
-                throw new ArgumentException(
-                    "Relation fields must use component.field notation.",
-                    nameof(query));
-            }
-        }
-
-        if (query.ResolveLinksInRelations &&
-            (query.ResolveLinks == LinkResolution.None ||
-             query.ResolveRelations.Count == 0))
-        {
-            throw new ArgumentException(
-                "Resolving links in relations requires both " +
-                "link resolution and relation resolution.",
-                nameof(query));
-        }
+        QueryValidation.ValidateFields(query.IncludingFields, nameof(query.IncludingFields));
+        QueryValidation.ValidateFields(query.ExcludingFields, nameof(query.ExcludingFields));
+        QueryValidation.ValidateFields(query.ExcludingStoryFields, nameof(query.ExcludingStoryFields));
     }
 
     private static void ValidateIdentifier(StoryQuery query)

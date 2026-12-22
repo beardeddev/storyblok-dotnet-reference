@@ -14,31 +14,32 @@ namespace BlokForge.Storyblok.Resolvers;
 /// </remarks>
 internal static class RelationResolver
 {
-    public static void Resolve(
-        StoryResponse response,
-        IReadOnlyList<string> fields)
+    public static void Resolve(StoryResponse response, IReadOnlyList<string> fields)
     {
-        if (fields.Count == 0)
+        Resolve([response.Story], response.Relations, fields);
+    }
+
+    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? relations, IReadOnlyList<string> fields)
+    {
+        if (fields.Count == 0 || stories.Count == 0)
         {
             return;
         }
 
-        var relations = BuildRelationIndex(response.Relations);
-
+        var relationIndex = BuildRelationIndex(relations);
         var relationFields = fields.ToHashSet(StringComparer.Ordinal);
 
-        var visited = new HashSet<Guid>();
-
-        if (TryGetUuid(response.Story["uuid"], out var storyUuid))
+        foreach (var story in stories)
         {
-            visited.Add(storyUuid);
-        }
+            var visited = new HashSet<Guid>();
 
-        ResolveNode(
-            response.Story["content"],
-            relations,
-            relationFields,
-            visited);
+            if (TryGetUuid(story["uuid"], out var storyUuid))
+            {
+                visited.Add(storyUuid);
+            }
+
+            ResolveNode(story["content"], relationIndex, relationFields, visited);
+        }
     }
 
     private static Dictionary<Guid, JsonObject> BuildRelationIndex(

@@ -207,6 +207,94 @@ public sealed class StoryQueryBuilderTests
         Assert.Equal(0, client.Calls);
     }
 
+    [Fact]
+    public void CollectionBuilderSetsFiltersAndPreservesPreviouslyBuiltQueries()
+    {
+        var builder = new RecordingClient().Stories<TestContent>();
+        var defaults = builder.Build();
+
+        var query = builder.WithVersion(StoryVersion.Draft)
+            .WithContentType("page")
+            .StartsWith("articles/")
+            .WithLanguage("es-co")
+            .WithFallbackLanguage("es_co")
+            .WithCacheVersion(3_000_000_000)
+            .WithPage(2).WithPageSize(100)
+            .Build();
+
+        Assert.Equal(new StoriesQuery
+        {
+            Version = StoryVersion.Draft,
+            ContentType = "page",
+            StartsWith = "articles/",
+            Language = "es-co",
+            FallbackLanguage = "es_co",
+            CacheVersion = 3_000_000_000,
+            Page = 2,
+            PageSize = 100
+        }, query);
+        Assert.Equal(StoryVersion.Published, defaults.Version);
+        Assert.Equal(1, defaults.Page);
+        Assert.Equal(25, defaults.PageSize);
+        Assert.Null(defaults.StartsWith);
+    }
+
+    [Fact]
+    public void CollectionBuilderSetsResolutionOptions()
+    {
+        var builder = new RecordingClient().Stories<TestContent>();
+
+        var query = builder.ResolveLinksInRelations()
+            .ResolveRelations("page.author", "page.topics")
+            .ResolveLinks(LinkResolution.Link)
+            .WithResolveLinksLevel(1)
+            .WithResolveLevel(2)
+            .Build();
+
+        Assert.Equal(LinkResolution.Link, query.ResolveLinks);
+        Assert.Equal(1, query.ResolveLinksLevel);
+        Assert.True(query.ResolveLinksInRelations);
+        Assert.Equal(["page.author", "page.topics"], query.ResolveRelations);
+        Assert.Equal(2, query.ResolveLevel);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(100)]
+    public void CollectionBuilderAcceptsPageSizeBoundaries(int pageSize)
+    {
+        var builder = new RecordingClient().Stories<TestContent>().WithPageSize(pageSize);
+
+        var query = builder.Build();
+
+        Assert.Equal(pageSize, query.PageSize);
+    }
+
+    [Theory]
+    [InlineData(-1, 25, nameof(StoriesQuery.Page))]
+    [InlineData(0, 25, nameof(StoriesQuery.Page))]
+    [InlineData(1, 0, nameof(StoriesQuery.PageSize))]
+    [InlineData(1, 101, nameof(StoriesQuery.PageSize))]
+    public void CollectionBuilderRejectsInvalidPagination(int page, int pageSize, string property)
+    {
+        var builder = new RecordingClient().Stories<TestContent>().WithPage(page).WithPageSize(pageSize);
+
+        Assert.Throws<ArgumentOutOfRangeException>(property, () => builder.Build());
+    }
+
+    [Fact]
+    public async Task CollectionLoadAsyncDelegatesToCollectionClient()
+    {
+        var client = new RecordingClient();
+        var builder = client.Stories<TestContent>().WithPage(4).WithPageSize(5);
+
+        var collection = await builder.LoadAsync();
+
+        Assert.Same(client.CollectionResult, collection);
+        Assert.Equal(new StoriesQuery { Page = 4, PageSize = 5 }, client.QueryCollection);
+        Assert.Equal(1, client.Calls);
+    }
+
     private sealed class TestContent
     {
     }
@@ -214,7 +302,15 @@ public sealed class StoryQueryBuilderTests
     private sealed class RecordingClient : IStoryblokClient
     {
         public Story<TestContent> Result { get; } = new() { Content = new TestContent() };
+        public StoryCollection<TestContent> CollectionResult { get; } = new()
+        {
+            Stories = [],
+            Total = 0,
+            Page = 4,
+            PageSize = 5
+        };
         public StoryQuery? Query { get; private set; }
+        public StoriesQuery? QueryCollection { get; private set; }
         public CancellationToken Token { get; private set; }
         public int Calls { get; private set; }
 
@@ -224,6 +320,14 @@ public sealed class StoryQueryBuilderTests
             Token = cancellationToken;
             Calls++;
             return Task.FromResult((Story<T>?)(object)Result);
+        }
+
+        public Task<StoryCollection<T>> GetStoriesAsync<T>(StoriesQuery queryCollection, CancellationToken cancellationToken = default)
+        {
+            QueryCollection = queryCollection;
+            Token = cancellationToken;
+            Calls++;
+            return Task.FromResult((StoryCollection<T>)(object)CollectionResult);
         }
     }
 }

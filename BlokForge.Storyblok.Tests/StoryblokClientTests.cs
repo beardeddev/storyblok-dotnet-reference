@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using BlokForge.Storyblok.Models;
 using BlokForge.Storyblok.Queries;
 using BlokForge.Storyblok.Tests.Infrastructure;
 using BlokForge.Storyblok.Tests.TestModels;
@@ -384,6 +385,292 @@ public sealed class StoryblokClientTests
         Assert.True(load.IsCanceled);
         Assert.Single(handler.Requests);
     }
+
+    [Fact]
+    public async Task CollectionRetrievalPreservesTypedStoryOrderAndPaginationMetadata()
+    {
+        const string json = """
+            {
+              "stories": [
+                {"id":3000000001,"slug":"first","content":{"component":"teaser","headline":"First"}},
+                {"id":3000000002,"slug":"second","content":{"component":"teaser","headline":"Second"}}
+              ]
+            }
+            """;
+        using var handler = CreateCollectionHandler(json, total: ["12"], perPage: ["4"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.Stories<TestTeaser>().WithPage(3).WithPageSize(5).LoadAsync();
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, request.Method);
+        Assert.Equal("/v2/cdn/stories", request.Uri.AbsolutePath);
+        var parameters = QueryParameters.Decode(request.Uri.Query);
+        Assert.Equal("3", parameters["page"]);
+        Assert.Equal("5", parameters["per_page"]);
+        Assert.Equal(12, collection.Total);
+        Assert.Equal(3, collection.Page);
+        Assert.Equal(4, collection.PageSize);
+        Assert.Collection(collection.Stories,
+            story =>
+            {
+                Assert.Equal(3_000_000_001L, story.Id);
+                Assert.Equal("first", story.Slug);
+                Assert.Equal("First", story.Content.Headline);
+            },
+            story =>
+            {
+                Assert.Equal(3_000_000_002L, story.Id);
+                Assert.Equal("second", story.Slug);
+                Assert.Equal("Second", story.Content.Headline);
+            });
+    }
+
+    [Fact]
+    public async Task CollectionRetrievalDeserializesDifferentComponentTypesThroughBaseType()
+    {
+        const string json = """
+            {
+              "stories": [
+                {"content":{"component":"hero","headline":"Featured"}},
+                {"content":{"component":"teaser","headline":"Read more"}}
+              ]
+            }
+            """;
+        using var handler = CreateCollectionHandler(json, total: ["2"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.GetStoriesAsync<Component>(new StoriesQuery());
+
+        Assert.Collection(collection.Stories,
+            story => Assert.Equal("Featured", Assert.IsType<TestHero>(story.Content).Headline),
+            story => Assert.Equal("Read more", Assert.IsType<TestTeaser>(story.Content).Headline));
+    }
+
+    [Fact]
+    public async Task CollectionResolvesSharedRelationsAndLinksForEachStory()
+    {
+        var response = JsonNode.Parse(TestResponses.Read("settings"))!.AsObject();
+        var first = response["story"]!.DeepClone();
+        var second = first.DeepClone();
+        second["uuid"] = "00000000-0000-4000-8000-000000000003";
+        var items = response["rels"]![0]!["content"]!["items"]!;
+        first["content"]!["featured_link"] = items[0]!["link"]!.DeepClone();
+        second["content"]!["featured_link"] = items[0]!["children"]![0]!["link"]!.DeepClone();
+        response.Remove("story");
+        response["stories"] = new JsonArray(first, second);
+        using var handler = CreateCollectionHandler(response.ToJsonString(), total: ["2"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.Stories<JsonObject>()
+            .ResolveRelations("settings.main_navigation")
+            .ResolveLinks()
+            .ResolveLinksInRelations()
+            .LoadAsync();
+
+        var request = Assert.Single(handler.Requests);
+        var parameters = QueryParameters.Decode(request.Uri.Query);
+        Assert.Equal("settings.main_navigation", parameters["resolve_relations"]);
+        Assert.Equal("url", parameters["resolve_links"]);
+        Assert.Equal("1", parameters["resolve_links_in_relations"]);
+        Assert.Equal(2, collection.Stories.Count);
+        var firstContent = collection.Stories[0].Content;
+        var secondContent = collection.Stories[1].Content;
+        Assert.Equal("/products", (string?)firstContent["featured_link"]!["resolved_url"]);
+        Assert.Equal("/products/widgets", (string?)secondContent["featured_link"]!["resolved_url"]);
+        var firstNav = Assert.IsType<JsonObject>(firstContent["main_navigation"]);
+        var secondNav = Assert.IsType<JsonObject>(secondContent["main_navigation"]);
+        Assert.Equal("navigation", (string?)firstNav["component"]);
+        Assert.Equal("navigation", (string?)secondNav["component"]);
+        var firstItem = Assert.IsType<JsonObject>(firstNav["items"]![0]);
+        var secondItem = Assert.IsType<JsonObject>(secondNav["items"]![0]);
+        Assert.Equal("/products", (string?)firstItem["link"]!["resolved_url"]);
+        Assert.Equal("/products", (string?)secondItem["link"]!["resolved_url"]);
+        Assert.NotSame(firstNav, secondNav);
+        Assert.NotSame(firstItem, secondItem);
+        firstItem["label"] = "Changed";
+        Assert.Equal("Products", (string?)secondItem["label"]);
+    }
+
+    [Fact]
+    public async Task CollectionTracksCircularRelationsIndependentlyForEachRootStory()
+    {
+        const string first = "00000000-0000-4000-8000-000000000001";
+        const string second = "00000000-0000-4000-8000-000000000002";
+        var json = $$$"""
+            {
+              "stories": [
+                {"uuid":"{{{first}}}","content":{"component":"page","title":"First","related":"{{{second}}}"}},
+                {"uuid":"{{{second}}}","content":{"component":"page","title":"Second","related":"{{{first}}}"}}
+              ],
+              "rels": [
+                {"uuid":"{{{first}}}","content":{"component":"page","title":"First","related":"{{{second}}}"}},
+                {"uuid":"{{{second}}}","content":{"component":"page","title":"Second","related":"{{{first}}}"}}
+              ]
+            }
+            """;
+        using var handler = CreateCollectionHandler(json, total: ["2"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.Stories<JsonObject>().ResolveRelations("page.related").LoadAsync();
+
+        Assert.Collection(collection.Stories,
+            story =>
+            {
+                Assert.Equal(Guid.Parse(first), story.Uuid);
+                var related = Assert.IsType<JsonObject>(story.Content["related"]);
+                Assert.Equal("Second", (string?)related["title"]);
+                Assert.Null(related["related"]);
+            },
+            story =>
+            {
+                Assert.Equal(Guid.Parse(second), story.Uuid);
+                var related = Assert.IsType<JsonObject>(story.Content["related"]);
+                Assert.Equal("First", (string?)related["title"]);
+                Assert.Null(related["related"]);
+            });
+    }
+
+    [Fact]
+    public async Task CollectionRemovesSuppliedResolvedUrlsFromUnmatchedStoryLinks()
+    {
+        const string json = """
+            {
+              "stories": [
+                {"content":{"component":"teaser","cta":{
+                  "fieldtype":"multilink","linktype":"story","id":"00000000-0000-4000-8000-000000000021",
+                  "resolved_url":"/unverified","cached_url":"/cached"
+                }}},
+                {"content":{"component":"teaser","cta":{
+                  "linktype":"story","id":"00000000-0000-4000-8000-000000000021",
+                  "resolved_url":"/unverified","cached_url":"/cached"
+                }}}
+              ],
+              "links":[{"uuid":"00000000-0000-4000-8000-000000000022","url":"/unrelated"}]
+            }
+            """;
+        using var handler = CreateCollectionHandler(json, total: ["2"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.Stories<JsonObject>().ResolveLinks().LoadAsync();
+
+        Assert.Equal(2, collection.Stories.Count);
+        Assert.All(collection.Stories, story =>
+        {
+            var link = Assert.IsType<JsonObject>(story.Content["cta"]);
+            Assert.False(link.ContainsKey("resolved_url"));
+            Assert.Equal("/cached", (string?)link["cached_url"]);
+        });
+    }
+
+    [Fact]
+    public async Task EmptyCollectionRetainsPaginationMetadata()
+    {
+        using var handler = CreateCollectionHandler("""{"stories":[]}""", total: ["0"], perPage: ["1"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var collection = await client.Stories<TestPage>().WithPage(2).WithPageSize(1).LoadAsync();
+
+        Assert.Empty(collection.Stories);
+        Assert.Equal(0, collection.Total);
+        Assert.Equal(2, collection.Page);
+        Assert.Equal(1, collection.PageSize);
+    }
+
+    [Theory]
+    [InlineData("""{}""")]
+    [InlineData("""{"stories":null}""")]
+    [InlineData("""{"stories":{}}""")]
+    [InlineData("""{"stories":[null]}""")]
+    [InlineData("""{"stories":[42]}""")]
+    [InlineData("""{"stories":[{"content":{"component":"page"}},{}]}""")]
+    [InlineData("""{"stories":[{"content":null}]}""")]
+    [InlineData("""{"stories":[{"content":[]}]}""")]
+    public async Task CollectionRetrievalRejectsMalformedCollectionShape(string json)
+    {
+        using var handler = CreateCollectionHandler(json, total: ["1"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        await Assert.ThrowsAnyAsync<JsonException>(() => client.GetStoriesAsync<TestPage>(new StoriesQuery()));
+    }
+
+    [Theory]
+    [InlineData("total", null)]
+    [InlineData("total", new string[] { "-1" })]
+    [InlineData("total", new string[] { "2147483648" })]
+    [InlineData("total", new string[] { "2", "3" })]
+    [InlineData("per_page", null)]
+    [InlineData("per_page", new string[] { "0" })]
+    [InlineData("per_page", new string[] { "invalid" })]
+    [InlineData("per_page", new string[] { "25", "25" })]
+    public async Task CollectionRetrievalRejectsMissingOrInvalidPaginationHeader(string header, string[]? values)
+    {
+        using var handler = CreateCollectionHandler(
+            """{"stories":[]}""",
+            total: header == "total" ? values : ["0"],
+            perPage: header == "per_page" ? values : ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(
+            () => client.GetStoriesAsync<TestPage>(new StoriesQuery()));
+
+        Assert.Contains($"'{header}'", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(StoryVersion.Published, 0, 25, nameof(StoriesQuery.Page))]
+    [InlineData(StoryVersion.Published, 1, 101, nameof(StoriesQuery.PageSize))]
+    [InlineData((StoryVersion)99, 1, 25, nameof(StoriesQuery.Version))]
+    public async Task DirectCollectionCallRejectsInvalidQueryBeforeSendingRequest(
+        StoryVersion version, int page, int pageSize, string property)
+    {
+        using var handler = new StubHttpHandler("""{"stories":[]}""");
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoriesQuery { Version = version, Page = page, PageSize = pageSize };
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(property, () => client.GetStoriesAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public void FluentCollectionCallRejectsInvalidQueryBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler("""{"stories":[]}""");
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var builder = client.Stories<TestPage>().WithPageSize(0);
+
+        Assert.Throws<ArgumentOutOfRangeException>(nameof(StoriesQuery.PageSize), () => { _ = builder.LoadAsync(); });
+
+        Assert.Empty(handler.Requests);
+    }
+
+    private static StubHttpHandler CreateCollectionHandler(string json, string[]? total, string[]? perPage) =>
+        new(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+            if (total is not null)
+            {
+                response.Headers.Add("total", total);
+            }
+
+            if (perPage is not null)
+            {
+                response.Headers.Add("per_page", perPage);
+            }
+
+            return Task.FromResult(response);
+        });
 
     private static HttpClient CreateTransport(StubHttpHandler handler) =>
         new(handler, disposeHandler: false) { BaseAddress = new Uri("https://delivery.example.test/v2/cdn/") };

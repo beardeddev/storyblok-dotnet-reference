@@ -19,9 +19,28 @@ internal static class LinkResolver
     /// </summary>
     public static void Resolve(StoryResponse response)
     {
-        var links = BuildLinkIndex(response.Links);
+        Resolve([response.Story], response.Links);
+    }
 
-        ResolveNode(response.Story["content"], links);
+    /// <summary>
+    /// Populates resolved URLs in internal story link fields,
+    /// including links within previously resolved relations.
+    /// </summary>
+    /// <param name="stories"></param>
+    /// <param name="links"></param>
+    public static void Resolve(IReadOnlyList<JsonObject> stories, JsonArray? links)
+    {
+        if (stories.Count == 0)
+        {
+            return;
+        }
+
+        var linkIndex = BuildLinkIndex(links);
+
+        foreach (var story in stories)
+        {
+            ResolveNode(story["content"], linkIndex);
+        }
     }
 
     private static Dictionary<Guid, JsonObject> BuildLinkIndex(

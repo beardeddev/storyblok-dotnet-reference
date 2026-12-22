@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -60,20 +61,8 @@ public sealed class StoryblokClient : IStoryblokClient
         }
 
         response.EnsureSuccessStatusCode();
-
-        await using var stream = await response.Content
-            .ReadAsStreamAsync(cancellationToken);
         
-        using var document = await JsonDocument.ParseAsync(
-            stream,
-            new JsonDocumentOptions
-            {
-                AllowDuplicateProperties = false
-            },
-            cancellationToken);
-
-        var storyResponse = document.RootElement
-            .Deserialize<StoryResponse>(_serializerOptions);
+        var storyResponse = await ReadResponseAsync<StoryResponse>(response, cancellationToken);
 
         if (storyResponse is null)
         {
@@ -101,5 +90,119 @@ public sealed class StoryblokClient : IStoryblokClient
             _serializerOptions)
             ?? throw new JsonException(
                 "Unable to deserialize the Storyblok story.");
+    }
+    
+    /// <inheritdoc />
+    public async Task<StoryCollection<T>> GetStoriesAsync<T>(
+        StoriesQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        var requestUri = StoriesQueryStringBuilder.Build(
+            query, _options.AccessToken);
+
+        using var response = await _httpClient.GetAsync(
+            requestUri,
+            cancellationToken);
+
+        response.EnsureSuccessStatusCode();
+
+        var storiesResponse = await ReadResponseAsync<StoriesResponse>(
+            response,
+            cancellationToken);
+
+        if (storiesResponse.Stories is null)
+        {
+            throw new JsonException(
+                "Storyblok response must contain a 'stories' array.");
+        }
+
+        var storyNodes = new List<JsonObject>(storiesResponse.Stories.Count);
+
+        foreach (var node in storiesResponse.Stories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (node is not JsonObject story)
+            {
+                throw new JsonException("Storyblok stories must be JSON objects.");
+            }
+
+            if (story["content"] is not JsonObject)
+            {
+                throw new JsonException("Storyblok story must contain a 'content' object.");
+            }
+
+            storyNodes.Add(story);
+        }
+
+        RelationResolver.Resolve(storyNodes, storiesResponse.Relations, query.ResolveRelations);
+        LinkResolver.Resolve(storyNodes, storiesResponse.Links);
+
+        var stories = new List<Story<T>>(storyNodes.Count);
+
+        foreach (var story in storyNodes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var item = story.Deserialize<Story<T>>(_serializerOptions)
+                       ?? throw new JsonException("Unable to deserialize the Storyblok story.");
+
+            stories.Add(item);
+        }
+
+        return new StoryCollection<T>
+        {
+            Stories = stories.AsReadOnly(),
+            Total = ReadPaginationHeader(response, "total", 0),
+            Page = query.Page,
+            PageSize = ReadPaginationHeader(response, "per_page", 1)
+        };
+    }
+    
+    private async Task<TResponse> ReadResponseAsync<TResponse>(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+        where TResponse : class
+    {
+        await using var stream = await response.Content
+            .ReadAsStreamAsync(cancellationToken);
+
+        using var document = await JsonDocument.ParseAsync(
+            stream,
+            new JsonDocumentOptions
+            {
+                AllowDuplicateProperties = false
+            },
+            cancellationToken);
+
+        return document.RootElement
+                   .Deserialize<TResponse>(_serializerOptions)
+               ?? throw new JsonException(
+                   "Storyblok returned an empty response.");
+    }
+    
+    private static int ReadPaginationHeader(
+        HttpResponseMessage response,
+        string name,
+        int minimum)
+    {
+        if (response.Headers.TryGetValues(name, out var values))
+        {
+            var headerValues = values.ToArray();
+
+            if (headerValues.Length == 1 &&
+                int.TryParse(
+                    headerValues[0],
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var value) &&
+                value >= minimum)
+            {
+                return value;
+            }
+        }
+
+        throw new InvalidDataException(
+            $"Storyblok returned a missing or invalid '{name}' header.");
     }
 }

@@ -10,4 +10,9 @@ public class BlokForgeClient(IStoryblokClient client) : IBlokForgeClient
     {
         return client.GetStoryAsync<T>(query, cancellationToken);
     }
+
+    public Task<StoryCollection<T>> GetStoriesAsync<T>(StoriesQuery query, CancellationToken cancellationToken = default)
+    {
+        return client.GetStoriesAsync<T>(query, cancellationToken);
+    }
 }

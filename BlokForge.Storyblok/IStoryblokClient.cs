@@ -18,4 +18,16 @@ public interface IStoryblokClient
     Task<Story<T>?> GetStoryAsync<T>(
         StoryQuery query,
         CancellationToken cancellationToken = default);
+    
+    /// <summary>
+    /// Retrieves a paginated collection of stories using the
+    /// specified query parameters.
+    /// </summary>
+    /// <typeparam name="T">The expected story content type.</typeparam>
+    /// <param name="query">The stories query parameters.</param>
+    /// <param name="cancellationToken">Request cancellation token.</param>
+    /// <returns>A collection of stories with pagination metadata.</returns>
+    Task<StoryCollection<T>> GetStoriesAsync<T>(
+        StoriesQuery query,
+        CancellationToken cancellationToken = default);
 }
