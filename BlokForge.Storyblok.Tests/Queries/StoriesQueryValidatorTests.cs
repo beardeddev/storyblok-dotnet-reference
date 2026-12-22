@@ -209,4 +209,48 @@ public sealed class StoriesQueryValidatorTests
 
         Assert.Throws<ArgumentException>(() => StoriesQueryValidator.Validate(query));
     }
+
+    [Fact]
+    public void RejectsCombinedIdAndUuidLookup()
+    {
+        var query = new StoriesQuery
+        {
+            Ids = [1],
+            Uuids = [Guid.Parse("00000000-0000-4000-8000-000000000001")]
+        };
+
+        Assert.Throws<ArgumentException>("query", () => StoriesQueryValidator.Validate(query));
+    }
+
+    [Fact]
+    public void RejectsPreservingUuidOrderWithoutUuids()
+    {
+        var query = new StoriesQuery { Ids = [1], PreserveUuidOrder = true };
+
+        Assert.Throws<ArgumentException>("query", () => StoriesQueryValidator.Validate(query));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitSortingConflictsOnlyWithOrderedUuidLookup(bool preserveOrder)
+    {
+        var query = new StoriesQuery
+        {
+            Uuids = [Guid.Parse("00000000-0000-4000-8000-000000000001")],
+            PreserveUuidOrder = preserveOrder,
+            SortBy = [new("slug")]
+        };
+
+        var exception = Record.Exception(() => StoriesQueryValidator.Validate(query));
+
+        if (preserveOrder)
+        {
+            Assert.Equal("query", Assert.IsType<ArgumentException>(exception).ParamName);
+        }
+        else
+        {
+            Assert.Null(exception);
+        }
+    }
 }

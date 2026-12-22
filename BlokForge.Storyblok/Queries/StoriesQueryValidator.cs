@@ -14,6 +14,7 @@ internal static class StoriesQueryValidator
         ValidateSorting(query.SortBy);
         ValidateFilters(query.Filters);
         ValidateFilters(query.AnyFilters, requireUniqueKeys: false);
+        ValidateIdentifiers(query);
 
         if (!Enum.IsDefined(query.Version))
         {
@@ -132,6 +133,37 @@ internal static class StoriesQueryValidator
                     throw new ArgumentException("Comparison filters require exactly one value.", nameof(filters));
                 }
             }
+        }
+    }
+    
+    private static void ValidateIdentifiers(StoriesQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query.Ids);
+        ArgumentNullException.ThrowIfNull(query.Uuids);
+
+        if (query.Ids.Any(id => id <= 0))
+        {
+            throw new ArgumentException("Story IDs must be positive integers.", nameof(query));
+        }
+
+        if (query.Uuids.Any(uuid => uuid == Guid.Empty))
+        {
+            throw new ArgumentException("Story UUIDs must be non-empty.", nameof(query));
+        }
+
+        if (query.Ids.Count > 0 && query.Uuids.Count > 0)
+        {
+            throw new ArgumentException("ID and UUID lookup cannot be combined.", nameof(query));
+        }
+
+        if (query.PreserveUuidOrder && query.Uuids.Count == 0)
+        {
+            throw new ArgumentException("Preserving UUID order requires UUIDs.", nameof(query));
+        }
+
+        if (query.PreserveUuidOrder && query.SortBy.Count > 0)
+        {
+            throw new ArgumentException("Ordered UUID lookup cannot be combined with sorting.", nameof(query));
         }
     }
 }

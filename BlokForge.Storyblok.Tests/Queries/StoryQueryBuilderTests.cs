@@ -366,6 +366,68 @@ public sealed class StoryQueryBuilderTests
         Assert.Empty(second.Filters);
     }
 
+    [Fact]
+    public void BatchLookupSwitchesModesAndPreservesSnapshotsAndCallerArrays()
+    {
+        long[] ids = [3_000_000_000, 42];
+        var firstUuid = Guid.Parse("a0000000-0000-4000-8000-000000000002");
+        var secondUuid = Guid.Parse("a0000000-0000-4000-8000-000000000001");
+        Guid[] uuids = [firstUuid, secondUuid];
+        var builder = new RecordingClient().Stories<TestContent>().ByIds(ids);
+
+        ids[0] = 99;
+        var byId = builder.Build();
+        builder.ByUuidsOrdered(uuids);
+        uuids[0] = Guid.Empty;
+        var ordered = builder.Build();
+        var unordered = builder.ByUuids(secondUuid, firstUuid).Build();
+        var backToIds = builder.ByUuidsOrdered(firstUuid).ByIds(7).Build();
+
+        Assert.Equal([3_000_000_000L, 42L], byId.Ids);
+        Assert.Empty(byId.Uuids);
+        Assert.False(byId.PreserveUuidOrder);
+        Assert.Empty(ordered.Ids);
+        Assert.Equal([firstUuid, secondUuid], ordered.Uuids);
+        Assert.True(ordered.PreserveUuidOrder);
+        Assert.Empty(unordered.Ids);
+        Assert.Equal([secondUuid, firstUuid], unordered.Uuids);
+        Assert.False(unordered.PreserveUuidOrder);
+        Assert.Equal([7L], backToIds.Ids);
+        Assert.Empty(backToIds.Uuids);
+        Assert.False(backToIds.PreserveUuidOrder);
+    }
+
+    [Fact]
+    public void BatchBuilderRejectsEmptyIdentifierArrays()
+    {
+        var builder = new RecordingClient().Stories<TestContent>();
+
+        Assert.Throws<ArgumentException>("ids", () => builder.ByIds());
+        Assert.Throws<ArgumentException>("uuids", () => builder.ByUuids());
+        Assert.Throws<ArgumentException>("uuids", () => builder.ByUuidsOrdered());
+    }
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(-1L)]
+    public void BatchBuilderRejectsNonPositiveIds(long invalidId)
+    {
+        var builder = new RecordingClient().Stories<TestContent>().ByIds(1, invalidId);
+
+        Assert.Throws<ArgumentException>("query", () => builder.Build());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BatchBuilderRejectsEmptyUuidForEitherUuidMode(bool ordered)
+    {
+        var builder = new RecordingClient().Stories<TestContent>();
+        var query = ordered ? builder.ByUuidsOrdered(Guid.Empty) : builder.ByUuids(Guid.Empty);
+
+        Assert.Throws<ArgumentException>("query", () => query.Build());
+    }
+
     private sealed class TestContent
     {
     }

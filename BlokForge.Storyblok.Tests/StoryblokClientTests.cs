@@ -697,6 +697,23 @@ public sealed class StoryblokClientTests
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task DirectCollectionCallRejectsConflictingBatchIdentifiersBeforeSendingRequest()
+    {
+        using var handler = new StubHttpHandler("""{"stories":[]}""");
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoriesQuery
+        {
+            Ids = [1],
+            Uuids = [Guid.Parse("00000000-0000-4000-8000-000000000001")]
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>("query", () => client.GetStoriesAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
     private static StubHttpHandler CreateCollectionHandler(string json, string[]? total, string[]? perPage) =>
         new(_ =>
         {

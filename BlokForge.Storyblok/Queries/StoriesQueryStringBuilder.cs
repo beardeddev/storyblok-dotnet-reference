@@ -62,6 +62,20 @@ internal static class StoriesQueryStringBuilder
 
             Add(parameters, name, string.Join(",", filter.Values));
         }
+        
+        if (query.Ids.Count > 0)
+        {
+            Add(parameters, "by_ids", string.Join(",",
+                query.Ids.Select(id => id.ToString(CultureInfo.InvariantCulture))));
+        }
+
+        if (query.Uuids.Count > 0)
+        {
+            var parameterName = query.PreserveUuidOrder ? "by_uuids_ordered" : "by_uuids";
+
+            Add(parameters, parameterName, string.Join(",",
+                query.Uuids.Select(uuid => uuid.ToString("D"))));
+        }
 
         var queryString = string.Join("&",
             parameters.Select(parameter =>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using BlokForge.Storyblok.Queries;
 using BlokForge.Storyblok.Tests.Infrastructure;
 
@@ -181,5 +182,52 @@ public sealed class StoriesQueryStringBuilderTests
         {
             Assert.Contains("filter_query%5Bfeatured%5D%5Bis%5D=true", filters);
         }
+    }
+
+    [Fact]
+    public void SerializesBatchIdsAsInvariantCommaSeparatedDecimalValues()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var query = new StoriesQuery { Ids = [3_000_000_000, 1, long.MaxValue] };
+
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ar-EG");
+            var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+            var parameters = QueryParameters.Decode(request.Split('?', 2)[1]);
+            Assert.Equal("3000000000,1,9223372036854775807", parameters["by_ids"]);
+            Assert.DoesNotContain("by_uuids", parameters.Keys);
+            Assert.DoesNotContain("by_uuids_ordered", parameters.Keys);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "by_uuids", "by_uuids_ordered")]
+    [InlineData(true, "by_uuids_ordered", "by_uuids")]
+    public void SerializesBatchUuidsInCanonicalFormatAndInputOrder(
+        bool preserveOrder, string expectedParameter, string excludedParameter)
+    {
+        var query = new StoriesQuery
+        {
+            Uuids =
+            [
+                Guid.Parse("{ABCDEF00-1234-4ABC-8DEF-123456789ABC}"),
+                Guid.Parse("0000000012344abc8def123456789abc")
+            ],
+            PreserveUuidOrder = preserveOrder
+        };
+
+        var request = StoriesQueryStringBuilder.Build(query, "fake-token");
+
+        var parameters = QueryParameters.Decode(request.Split('?', 2)[1]);
+        Assert.Equal("abcdef00-1234-4abc-8def-123456789abc,00000000-1234-4abc-8def-123456789abc",
+            parameters[expectedParameter]);
+        Assert.DoesNotContain(excludedParameter, parameters.Keys);
+        Assert.DoesNotContain("by_ids", parameters.Keys);
     }
 }
