@@ -26,6 +26,9 @@ public sealed class TestNavigationItem : Component
     [JsonPropertyName("link")]
     public Multilink? Link { get; init; }
 
+    [JsonPropertyName("image")]
+    public Asset? Image { get; init; }
+
     [JsonPropertyName("children")]
     public List<TestNavigationItem> Children { get; init; } = [];
 }

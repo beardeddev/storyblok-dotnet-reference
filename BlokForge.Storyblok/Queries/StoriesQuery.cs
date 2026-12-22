@@ -126,4 +126,10 @@ public sealed record StoriesQuery
     /// API parameter: from_release.
     /// </summary>
     public string? FromRelease { get; init; }
+    
+    /// <summary>
+    /// Includes additional asset metadata in the response.
+    /// API parameter: resolve_assets.
+    /// </summary>
+    public bool ResolveAssets { get; init; }
 }

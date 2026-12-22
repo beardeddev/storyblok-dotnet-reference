@@ -230,4 +230,19 @@ public sealed class StoriesQueryStringBuilderTests
         Assert.DoesNotContain(excludedParameter, parameters.Keys);
         Assert.DoesNotContain("by_ids", parameters.Keys);
     }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "1")]
+    public void AssetResolutionFlagIsSerializedOnlyWhenEnabledForBothEndpoints(bool enabled, string? expected)
+    {
+        var single = new StoryQuery { Identifier = "home", ResolveAssets = enabled };
+        var collection = new StoriesQuery { ResolveAssets = enabled };
+
+        var singleRequest = StoryQueryStringBuilder.Build(single, "fake-token");
+        var collectionRequest = StoriesQueryStringBuilder.Build(collection, "fake-token");
+
+        Assert.Equal(expected, QueryParameters.Decode(singleRequest.Split('?', 2)[1]).GetValueOrDefault("resolve_assets"));
+        Assert.Equal(expected, QueryParameters.Decode(collectionRequest.Split('?', 2)[1]).GetValueOrDefault("resolve_assets"));
+    }
 }

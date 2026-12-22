@@ -47,6 +47,8 @@ internal static class StoriesQueryStringBuilder
         Add(parameters, "resolve_links_in_relations", query.ResolveLinksInRelations);
         Add(parameters, "resolve_relations", query.ResolveRelations);
         Add(parameters, "resolve_level", query.ResolveLevel);
+        Add(parameters, "from_release", query.FromRelease);
+        Add(parameters, "resolve_assets", query.ResolveAssets);
         Add(parameters, "sort_by", string.Join(",", query.SortBy.Select(FormatSort)));
         
         foreach (var filter in query.Filters)
@@ -77,8 +79,6 @@ internal static class StoriesQueryStringBuilder
                 query.Uuids.Select(uuid => uuid.ToString("D"))));
         }
         
-        Add(parameters, "from_release", query.FromRelease);
-
         var queryString = string.Join("&",
             parameters.Select(parameter =>
                 $"{Uri.EscapeDataString(parameter.Key)}=" +

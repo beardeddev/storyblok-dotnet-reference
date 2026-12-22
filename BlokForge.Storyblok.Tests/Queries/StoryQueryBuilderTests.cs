@@ -428,6 +428,28 @@ public sealed class StoryQueryBuilderTests
         Assert.Throws<ArgumentException>("query", () => query.Build());
     }
 
+    [Fact]
+    public void AssetResolutionIsOptInForBothBuilders()
+    {
+        var client = new RecordingClient();
+        var single = client.Story<TestContent>().WithSlug("home");
+        var collection = client.Stories<TestContent>();
+        var defaultStory = single.Build();
+        var defaultCollection = collection.Build();
+
+        var enabledStory = single.ResolveAssets().Build();
+        var enabledCollection = collection.ResolveAssets().Build();
+        var disabledStory = single.ResolveAssets(false).Build();
+        var disabledCollection = collection.ResolveAssets(false).Build();
+
+        Assert.False(defaultStory.ResolveAssets);
+        Assert.False(defaultCollection.ResolveAssets);
+        Assert.True(enabledStory.ResolveAssets);
+        Assert.True(enabledCollection.ResolveAssets);
+        Assert.False(disabledStory.ResolveAssets);
+        Assert.False(disabledCollection.ResolveAssets);
+    }
+
     private sealed class TestContent
     {
     }

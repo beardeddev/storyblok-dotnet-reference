@@ -88,19 +88,26 @@ public sealed class StoryblokClient : IStoryblokClient
             ResolveRelations = query.ResolveRelations,
             ResolveLinks = query.ResolveLinks,
             ResolveLinksLevel = query.ResolveLinksLevel,
-            ResolveLinksInRelations = query.ResolveLinksInRelations
+            ResolveLinksInRelations = query.ResolveLinksInRelations,
+            ResolveAssets = query.ResolveAssets,
         };
 
         var references = await _referenceEnricher.EnrichReferencesAsync(
             resolutionQuery,
             storyResponse.Relations,
             storyResponse.Links,
+            storyResponse.Assets,
             storyResponse.RelationUuids,
             storyResponse.LinkUuids,
             cancellationToken);
 
         RelationResolver.Resolve([storyResponse.Story], references.Relations, query.ResolveRelations);
         LinkResolver.Resolve([storyResponse.Story], references.Links);
+        
+        if (query.ResolveAssets)
+        {
+            AssetResolver.Resolve([storyResponse.Story], references.Assets);
+        }
         
         return storyResponse.Story.Deserialize<Story<T>>(
             _serializerOptions)
@@ -162,12 +169,18 @@ public sealed class StoryblokClient : IStoryblokClient
             resolutionQuery,
             storiesResponse.Relations,
             storiesResponse.Links,
+            storiesResponse.Assets,
             storiesResponse.RelationUuids,
             storiesResponse.LinkUuids,
             cancellationToken);
 
         RelationResolver.Resolve(storyNodes, references.Relations, query.ResolveRelations);
         LinkResolver.Resolve(storyNodes, references.Links);
+        
+        if (query.ResolveAssets)
+        {
+            AssetResolver.Resolve(storyNodes, references.Assets);
+        }
 
         var stories = new List<Story<T>>(storyNodes.Count);
 

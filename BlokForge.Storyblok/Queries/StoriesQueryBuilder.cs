@@ -307,4 +307,14 @@ public sealed class StoriesQueryBuilder<T>
 
         return this;
     }
+    
+    /// <summary>
+    /// Enables additional asset metadata resolution.
+    /// </summary>
+    public StoriesQueryBuilder<T> ResolveAssets(bool enabled = true)
+    {
+        _query = _query with { ResolveAssets = enabled };
+
+        return this;
+    }
 }

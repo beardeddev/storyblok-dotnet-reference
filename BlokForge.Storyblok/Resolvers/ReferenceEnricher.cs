@@ -20,39 +20,40 @@ internal sealed class ReferenceEnricher
         _fetchStoriesAsync = fetchStoriesAsync;
     }
     
-    public async Task<(JsonArray? Relations, JsonArray? Links)> EnrichReferencesAsync(
+    public async Task<(JsonArray? Relations, JsonArray? Links, JsonArray? Assets)> EnrichReferencesAsync(
         StoriesQuery query,
         JsonArray? relations,
         JsonArray? links,
+        JsonArray? assets,
         IReadOnlyList<Guid>? relationUuids,
         IReadOnlyList<Guid>? linkUuids,
         CancellationToken cancellationToken)
     {
-        var references = await EnrichRelationsAsync(
-            query, relations, links, relationUuids, cancellationToken);
+        var references = await EnrichRelationsAsync(query, relations, links, assets, relationUuids, cancellationToken);
 
         var pendingLinkUuids = (linkUuids ?? []).Concat(references.LinkUuids);
 
-        var completedLinks = await EnrichLinksAsync(
-            query, references.Links, pendingLinkUuids, cancellationToken);
+        var enrichedLinks = await EnrichLinksAsync(query, references.Links, pendingLinkUuids, cancellationToken);
 
-        return (references.Relations, completedLinks);
+        return (references.Relations, enrichedLinks, references.Assets);
     }
 
-    private async Task<(JsonArray? Relations, JsonArray? Links, IReadOnlyList<Guid> LinkUuids)> EnrichRelationsAsync(
+    private async Task<(JsonArray? Relations, JsonArray? Links, JsonArray? Assets, IReadOnlyList<Guid> LinkUuids)> EnrichRelationsAsync(
         StoriesQuery query,
         JsonArray? relations,
         JsonArray? links,
+        JsonArray? assets,
         IReadOnlyList<Guid>? relationUuids,
-        CancellationToken cancellationToken) 
+        CancellationToken cancellationToken)
     {
         if (query.ResolveRelations.Count == 0 || relationUuids is not { Count: > 0 })
         {
-            return (relations, links, []);
+            return (relations, links, assets, []);
         }
 
-        var completedRelations = relations?.DeepClone().AsArray() ?? new JsonArray();
-        var completedLinks = links?.DeepClone().AsArray() ?? new JsonArray();
+        var completedRelations = relations?.DeepClone().AsArray() ?? [];
+        var completedLinks = links?.DeepClone().AsArray() ?? [];
+        var enrichedAssets = query.ResolveAssets ? assets?.DeepClone().AsArray() : assets;
 
         var existingUuids = new HashSet<Guid>();
         var linkUuids = new HashSet<Guid>();
@@ -88,7 +89,8 @@ internal sealed class ReferenceEnricher
                     : LinkResolution.None,
                 ResolveLinksLevel = query.ResolveLinksInRelations
                     ? query.ResolveLinksLevel
-                    : null
+                    : null,
+                ResolveAssets = query.ResolveAssets,
             };
 
             var result = await _fetchStoriesAsync(batchQuery, cancellationToken);
@@ -126,9 +128,19 @@ internal sealed class ReferenceEnricher
             {
                 linkUuids.UnionWith(result.LinkUuids);
             }
+            
+            if (query.ResolveAssets && result.Assets is not null)
+            {
+                enrichedAssets ??= new JsonArray();
+
+                foreach (var asset in result.Assets)
+                {
+                    enrichedAssets.Add(asset?.DeepClone());
+                }
+            }
         }
 
-        return (completedRelations, completedLinks, linkUuids.ToArray());
+        return (completedRelations, completedLinks, enrichedAssets, linkUuids.ToArray());
     }
     
     private async Task<JsonArray?> EnrichLinksAsync(

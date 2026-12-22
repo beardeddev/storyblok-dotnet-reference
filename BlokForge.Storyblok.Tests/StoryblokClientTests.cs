@@ -95,6 +95,69 @@ public sealed class StoryblokClientTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PublicClientMergesAssetMetadataOnlyWhenRequested(bool collection, bool enabled)
+    {
+        var response = JsonNode.Parse(TestResponses.Read("home"))!.AsObject();
+        var first = response["story"]!;
+        first["content"]!["body"]![0]!["image"]!["meta_data"] =
+            JsonNode.Parse("""{"alt":"Inline metadata alt"}""");
+        response["assets"] = JsonNode.Parse("""
+            [{"id":3000000100,"meta_data":{"alt":"Catalog alt","custom_license":"CC BY"}}]
+            """);
+        if (collection)
+        {
+            var firstStory = first.DeepClone();
+            var secondStory = first.DeepClone();
+            secondStory["id"] = 3_000_000_004;
+            secondStory["uuid"] = "00000000-0000-4000-8000-000000000004";
+            response.Remove("story");
+            response["stories"] = new JsonArray(firstStory, secondStory);
+        }
+
+        using var handler = CreateCollectionHandler(response.ToJsonString(), total: ["2"], perPage: ["25"]);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        IReadOnlyList<TestPage> pages;
+        if (collection)
+        {
+            var result = await client.Stories<TestPage>().ResolveAssets(enabled).LoadAsync();
+            pages = result.Stories.Select(story => story.Content).ToArray();
+        }
+        else
+        {
+            var story = await client.Story<TestPage>().WithSlug("home").ResolveAssets(enabled).LoadAsync();
+            Assert.NotNull(story);
+            pages = [story.Content];
+        }
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(enabled ? "1" : null, QueryParameters.Decode(request.Uri.Query).GetValueOrDefault("resolve_assets"));
+        Assert.Equal(collection ? 2 : 1, pages.Count);
+        Assert.All(pages, page =>
+        {
+            var image = Assert.IsType<TestHero>(page.Body[0]).Image;
+            Assert.NotNull(image);
+            Assert.Equal("Mountain sunrise", image.Alt);
+            Assert.Equal("https://assets.example.test/hero.jpg", image.Filename);
+            Assert.NotNull(image.Metadata);
+            Assert.Equal("Inline metadata alt", image.Metadata["alt"].GetString());
+            if (enabled)
+            {
+                Assert.Equal("CC BY", image.Metadata["custom_license"].GetString());
+            }
+            else
+            {
+                Assert.DoesNotContain("custom_license", image.Metadata.Keys);
+            }
+        });
+    }
+
+    [Theory]
     [InlineData(true, false, false, null)]
     [InlineData(false, false, false, null)]
     [InlineData(false, false, true, "/authoritative")]
@@ -457,6 +520,8 @@ public sealed class StoryblokClientTests
         var second = first.DeepClone();
         second["uuid"] = "00000000-0000-4000-8000-000000000003";
         var items = response["rels"]![0]!["content"]!["items"]!;
+        items[0]!["image"] = JsonNode.Parse("""{"fieldtype":"asset","id":701}""");
+        response["assets"] = JsonNode.Parse("""[{"id":701,"meta_data":{"title":"Navigation image"}}]""");
         first["content"]!["featured_link"] = items[0]!["link"]!.DeepClone();
         second["content"]!["featured_link"] = items[0]!["children"]![0]!["link"]!.DeepClone();
         response.Remove("story");
@@ -472,6 +537,7 @@ public sealed class StoryblokClientTests
             .ResolveRelations("settings.main_navigation")
             .ResolveLinks()
             .ResolveLinksInRelations()
+            .ResolveAssets()
             .LoadAsync();
 
         var request = Assert.Single(handler.Requests);
@@ -499,6 +565,8 @@ public sealed class StoryblokClientTests
         var secondItem = Assert.IsType<JsonObject>(secondNav["items"]![0]);
         Assert.Equal("/products", (string?)firstItem["link"]!["resolved_url"]);
         Assert.Equal("/products", (string?)secondItem["link"]!["resolved_url"]);
+        Assert.Equal("Navigation image", (string?)firstItem["image"]!["meta_data"]!["title"]);
+        Assert.Equal("Navigation image", (string?)secondItem["image"]!["meta_data"]!["title"]);
         Assert.NotSame(firstNav, secondNav);
         Assert.NotSame(firstItem, secondItem);
         firstItem["label"] = "Changed";
@@ -727,6 +795,10 @@ public sealed class StoryblokClientTests
         var root = response["story"]!.DeepClone();
         var relation = response["rels"]![0]!.DeepClone();
         var uuid = (string)relation["uuid"]!;
+        var product = relation["content"]!["items"]![0]!;
+        product["image"] = JsonNode.Parse("""{"fieldtype":"asset","id":701}""");
+        product["children"]![0]!["image"] = JsonNode.Parse("""{"fieldtype":"asset","id":702}""");
+        response["assets"] = JsonNode.Parse("""[{"id":701,"meta_data":{"title":"Primary metadata"}}]""");
         var inlineLinks = response["links"]!.AsArray();
         var fetchedLinks = new JsonArray(inlineLinks[0]!.DeepClone());
         var specsUuid = (string)inlineLinks[2]!["uuid"]!;
@@ -748,6 +820,7 @@ public sealed class StoryblokClientTests
         {
             ["stories"] = new JsonArray(relation),
             ["links"] = fetchedLinks,
+            ["assets"] = JsonNode.Parse("""[{"id":702,"meta_data":{"title":"Overflow metadata"}}]"""),
             ["link_uuids"] = new JsonArray(JsonValue.Create(specsUuid))
         };
         var fetchedDestinations = JsonSerializer.Serialize(new
@@ -767,7 +840,7 @@ public sealed class StoryblokClientTests
                 .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
                 .FromRelease("42").WithCacheVersion(requestedCacheVersion)
                 .ResolveRelations("settings.main_navigation", "settings.footer_navigation").ResolveLinks()
-                .WithResolveLinksLevel(2).ResolveLinksInRelations().LoadAsync();
+                .WithResolveLinksLevel(2).ResolveLinksInRelations().ResolveAssets().LoadAsync();
             contents = stories.Stories.Select(story => story.Content).ToArray();
         }
         else
@@ -776,7 +849,7 @@ public sealed class StoryblokClientTests
                 .WithVersion(StoryVersion.Draft).WithLanguage("es-co").WithFallbackLanguage("es_co")
                 .FromRelease("42").WithCacheVersion(requestedCacheVersion)
                 .ResolveRelations("settings.main_navigation", "settings.footer_navigation").ResolveLinks()
-                .WithResolveLinksLevel(2).ResolveLinksInRelations().LoadAsync();
+                .WithResolveLinksLevel(2).ResolveLinksInRelations().ResolveAssets().LoadAsync();
             Assert.NotNull(story);
             contents = [story.Content];
         }
@@ -799,16 +872,20 @@ public sealed class StoryblokClientTests
         Assert.Equal(uuid, relationParameters["by_uuids"]);
         Assert.Equal("url", relationParameters["resolve_links"]);
         Assert.Equal("2", relationParameters["resolve_links_level"]);
+        Assert.Equal("1", relationParameters["resolve_assets"]);
         var linkParameters = QueryParameters.Decode(handler.Requests[2].Uri.Query);
         Assert.Equal(specsUuid, linkParameters["by_uuids"]);
         Assert.DoesNotContain("resolve_links", linkParameters.Keys);
+        Assert.DoesNotContain("resolve_assets", linkParameters.Keys);
         Assert.Equal(collection ? 2 : 1, contents.Count);
         Assert.All(contents, content =>
         {
             var navigation = Assert.IsType<TestNavigation>(content.MainNavigation);
-            var product = navigation.Items[0];
-            Assert.Equal("/products", product.Link?.Href);
-            var widgets = Assert.Single(product.Children);
+            var products = navigation.Items[0];
+            Assert.Equal("/products", products.Link?.Href);
+            Assert.Equal("Primary metadata", products.Image?.Metadata?["title"].GetString());
+            var widgets = Assert.Single(products.Children);
+            Assert.Equal("Overflow metadata", widgets.Image?.Metadata?["title"].GetString());
             Assert.Equal("/products/widgets", widgets.Link?.Href);
             Assert.Equal("/products/widgets/specs", Assert.Single(widgets.Children).Link?.Href);
             Assert.Null(content.FooterNavigation);
