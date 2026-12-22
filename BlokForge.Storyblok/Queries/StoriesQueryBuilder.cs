@@ -240,4 +240,61 @@ public sealed class StoriesQueryBuilder<T>
 
         return this;
     }
+    
+    /// <summary>
+    /// Retrieves stories by their numeric identifiers.
+    /// </summary>
+    public StoriesQueryBuilder<T> ByIds(params long[] ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        if (ids.Length == 0)
+        {
+            throw new ArgumentException("At least one story ID is required.", nameof(ids));
+        }
+
+        _query = _query with
+        {
+            Ids = Array.AsReadOnly(ids.ToArray()),
+            Uuids = [],
+            PreserveUuidOrder = false
+        };
+
+        return this;
+    }
+
+    /// <summary>
+    /// Retrieves stories by their UUIDs.
+    /// </summary>
+    public StoriesQueryBuilder<T> ByUuids(params Guid[] uuids)
+    {
+        return SetUuids(uuids, false);
+    }
+
+    /// <summary>
+    /// Retrieves stories by their UUIDs in the specified order.
+    /// </summary>
+    public StoriesQueryBuilder<T> ByUuidsOrdered(params Guid[] uuids)
+    {
+        return SetUuids(uuids, true);
+    }
+
+    private StoriesQueryBuilder<T> SetUuids(Guid[] uuids, bool preserveOrder)
+    {
+        ArgumentNullException.ThrowIfNull(uuids);
+
+        if (uuids.Length == 0)
+        {
+            throw new ArgumentException("At least one story UUID is required.", nameof(uuids));
+        }
+
+        _query = _query with
+        {
+            Ids = [],
+            Uuids = Array.AsReadOnly(uuids.ToArray()),
+            PreserveUuidOrder = preserveOrder
+        };
+
+        return this;
+    }
 }

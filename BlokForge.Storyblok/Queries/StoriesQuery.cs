@@ -102,4 +102,22 @@ public sealed record StoriesQuery
     /// API parameter: filter_query[__or].
     /// </summary>
     public IReadOnlyList<StoryFilter> AnyFilters { get; init; } = [];
+    
+    /// <summary>
+    /// Retrieves stories by their numeric identifiers.
+    /// API parameter: by_ids.
+    /// </summary>
+    public IReadOnlyList<long> Ids { get; init; } = [];
+
+    /// <summary>
+    /// Retrieves stories by their UUIDs.
+    /// API parameter: by_uuids or by_uuids_ordered.
+    /// </summary>
+    public IReadOnlyList<Guid> Uuids { get; init; } = [];
+
+    /// <summary>
+    /// Preserves the order of the specified UUIDs.
+    /// API parameter: by_uuids_ordered.
+    /// </summary>
+    public bool PreserveUuidOrder { get; init; }
 }
