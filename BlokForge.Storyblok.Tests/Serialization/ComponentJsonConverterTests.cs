@@ -137,16 +137,84 @@ public sealed class ComponentJsonConverterTests
     }
 
     [Fact]
-    public void RegisteringTheSameTypeAndNameTwiceIsIdempotent()
+    public void RepeatedAccessReturnsTheSameSerializerOptions()
+    {
+        var options = new StoryblokOptions();
+
+        var first = options.GetSerializerOptions();
+        var second = options.GetSerializerOptions();
+
+        Assert.Same(first, second);
+    }
+
+    [Fact]
+    public void DistinctConfigurationsKeepSeparateSerializerOptionsAndComponentMappings()
+    {
+        var first = new StoryblokOptions();
+        first.RegisterComponent<TestHero>("hero");
+        var second = new StoryblokOptions();
+        second.RegisterComponent<TestTeaser>("hero");
+
+        var firstSerializer = first.GetSerializerOptions();
+        var secondSerializer = second.GetSerializerOptions();
+
+        Assert.NotSame(firstSerializer, secondSerializer);
+        Assert.IsType<TestHero>(JsonSerializer.Deserialize<Component>(HeroJson, firstSerializer));
+        Assert.IsType<TestTeaser>(JsonSerializer.Deserialize<Component>(HeroJson, secondSerializer));
+    }
+
+    [Fact]
+    public void RegisteringTheSameTypeAndNameTwicePreservesTheSerializerCache()
     {
         var options = new StoryblokOptions();
         options.RegisterComponent<TestHero>("hero");
+        var serializer = options.GetSerializerOptions();
 
         options.RegisterComponent<TestHero>("hero");
 
         var registration = Assert.Single(options.Components);
         Assert.Equal("hero", registration.Key);
         Assert.Equal(typeof(TestHero), registration.Value);
+        Assert.Same(serializer, options.GetSerializerOptions());
+    }
+
+    [Fact]
+    public void NewRegistrationReplacesTheCacheAndPreservesThePreviousComponentMapping()
+    {
+        const string teaserJson = """{"component":"teaser","headline":"Learn more"}""";
+        var options = new StoryblokOptions();
+        options.RegisterComponent<TestHero>("hero");
+        var previous = options.GetSerializerOptions();
+        Assert.IsType<TestHero>(JsonSerializer.Deserialize<Component>(HeroJson, previous));
+
+        options.RegisterComponent<TestTeaser>("teaser");
+        var current = options.GetSerializerOptions();
+
+        Assert.NotSame(previous, current);
+        Assert.Same(current, options.GetSerializerOptions());
+        Assert.IsType<TestHero>(JsonSerializer.Deserialize<Component>(HeroJson, previous));
+        Assert.IsType<TestHero>(JsonSerializer.Deserialize<Component>(HeroJson, current));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Component>(teaserJson, previous));
+        Assert.Equal("Learn more",
+            Assert.IsType<TestTeaser>(JsonSerializer.Deserialize<Component>(teaserJson, current)).Headline);
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstAccessReturnsOneSharedSerializerOptionsInstance()
+    {
+        var options = new StoryblokOptions();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readers = Enumerable.Range(0, 16).Select(async _ =>
+        {
+            await start.Task.ConfigureAwait(false);
+            return options.GetSerializerOptions();
+        }).ToArray();
+
+        start.SetResult();
+        var results = await Task.WhenAll(readers);
+
+        var cached = options.GetSerializerOptions();
+        Assert.All(results, result => Assert.Same(cached, result));
     }
 
     [Fact]

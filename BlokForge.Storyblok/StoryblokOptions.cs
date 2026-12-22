@@ -1,3 +1,5 @@
+using System.Text.Json;
+using BlokForge.Storyblok.Serialization;
 using BlokForge.Storyblok.Models;
 
 namespace BlokForge.Storyblok;
@@ -11,12 +13,14 @@ namespace BlokForge.Storyblok;
 /// </remarks>
 public sealed class StoryblokOptions
 {
+    private readonly object _serializerLock = new();
+    private JsonSerializerOptions? _serializerOptions;
+    
     /// <summary>
     /// Base URL of the Storyblok Content Delivery API v2.
     /// Defaults to the European Union endpoint.
     /// </summary>
-    public string BaseUrl { get; set; } =
-        "https://api.storyblok.com/v2/cdn/";
+    public string BaseUrl { get; set; } = "https://api.storyblok.com/v2/cdn/";
 
     /// <summary>
     /// Public or preview Content Delivery API access token.
@@ -27,11 +31,9 @@ public sealed class StoryblokOptions
     /// <summary>
     /// Maximum duration of an HTTP request.
     /// </summary>
-    public TimeSpan Timeout { get; set; } =
-        TimeSpan.FromSeconds(30);
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
     
-    private readonly Dictionary<string, Type> _components =
-        new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Type> _components = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Maps Storyblok component technical names to their
@@ -49,8 +51,7 @@ public sealed class StoryblokOptions
     /// <exception cref="InvalidOperationException">
     /// A different CLR type is already registered for the component.
     /// </exception>
-    public void RegisterComponent<T>(string name)
-        where T : Component
+    public void RegisterComponent<T>(string name) where T : Component
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
@@ -58,18 +59,53 @@ public sealed class StoryblokOptions
 
         if (type.IsAbstract)
         {
-            throw new ArgumentException(
-                $"Component type '{type.Name}' must be concrete.");
+            throw new ArgumentException($"Component type '{type.Name}' must be concrete.");
         }
 
-        if (_components.TryGetValue(name, out var existingType) &&
-            existingType != type)
+        lock (_serializerLock)
         {
-            throw new InvalidOperationException(
-                $"Component '{name}' is already registered " +
-                $"with type '{existingType.Name}'.");
-        }
+            if (_components.TryGetValue(name, out var existingType))
+            {
+                if (existingType != type)
+                {
+                    throw new InvalidOperationException(
+                        $"Component '{name}' is already registered with type '{existingType.Name}'.");
+                }
 
-        _components[name] = type;
+                return;
+            }
+
+            _components[name] = type;
+            _serializerOptions = null;
+        }
+    }
+    
+    /// <summary>
+    /// Returns the serializer options associated with the current
+    /// Storyblok component configuration.
+    /// </summary>
+    internal JsonSerializerOptions GetSerializerOptions()
+    {
+        lock (_serializerLock)
+        {
+            if (_serializerOptions is not null)
+            {
+                return _serializerOptions;
+            }
+
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true,
+                AllowDuplicateProperties = false
+            };
+
+            options.Converters.Add(new StoryblokDateTimeConverter());
+            options.Converters.Add(new NullableStoryblokDateTimeConverter());
+            options.Converters.Add(new ComponentJsonConverter(_components));
+
+            _serializerOptions = options;
+
+            return _serializerOptions;
+        }
     }
 }

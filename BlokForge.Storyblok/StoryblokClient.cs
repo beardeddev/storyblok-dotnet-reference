@@ -22,28 +22,17 @@ public sealed class StoryblokClient : IStoryblokClient
 
     private readonly JsonSerializerOptions _serializerOptions;
 
-    /// <summary>
+    //// <summary>
     /// Initializes a new Storyblok Content Delivery API client.
     /// </summary>
     /// <param name="httpClient">HTTP transport client.</param>
     /// <param name="options">Storyblok client configuration.</param>
-    public StoryblokClient(
-        HttpClient httpClient,
-        IOptions<StoryblokOptions> options)
+    public StoryblokClient(HttpClient httpClient, IOptions<StoryblokOptions> options)
     {
         _httpClient = httpClient;
         _options = options.Value;
         _referenceEnricher = new ReferenceEnricher(FetchStoriesAsync);
-
-        _serializerOptions = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true,
-            AllowDuplicateProperties = false
-        };
-        
-        _serializerOptions.Converters.Add(new StoryblokDateTimeConverter());
-        _serializerOptions.Converters.Add(new NullableStoryblokDateTimeConverter());
-        _serializerOptions.Converters.Add(new ComponentJsonConverter(_options.Components));
+        _serializerOptions = _options.GetSerializerOptions();
     }
 
     /// <inheritdoc />
