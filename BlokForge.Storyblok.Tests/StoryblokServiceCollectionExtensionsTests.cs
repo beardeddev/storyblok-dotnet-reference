@@ -11,6 +11,9 @@ public sealed class StoryblokServiceCollectionExtensionsTests
     [Theory]
     [InlineData("https://delivery.example.test/v2/cdn")]
     [InlineData("https://delivery.example.test/v2/cdn/")]
+    [InlineData("  https://delivery.example.test/v2/cdn")]
+    [InlineData("https://delivery.example.test/v2/cdn/  ")]
+    [InlineData(" \thttps://delivery.example.test/v2/cdn\t ")]
     public async Task RegistrationConfiguresHttpClientAndComponentSerializer(string baseUrl)
     {
         using var handler = new StubHttpHandler(TestResponses.Read("home"));
@@ -39,6 +42,8 @@ public sealed class StoryblokServiceCollectionExtensionsTests
         Assert.Equal("configured-token", provider.GetRequiredService<IOptions<StoryblokOptions>>().Value.AccessToken);
         var request = Assert.Single(handler.Requests);
         Assert.Equal("/v2/cdn/stories/home", request.Uri.AbsolutePath);
+        Assert.Equal("https://delivery.example.test/v2/cdn/stories/home",
+            request.Uri.GetLeftPart(UriPartial.Path));
         Assert.Equal("configured-token", QueryParameters.Decode(request.Uri.Query)["token"]);
         var page = Assert.IsType<TestPage>(story!.Content);
         Assert.IsType<TestHero>(page.Body[0]);
@@ -50,6 +55,8 @@ public sealed class StoryblokServiceCollectionExtensionsTests
     [InlineData(" ", "https://delivery.example.test/", 5, "access token")]
     [InlineData("fake-token", "relative/path", 5, "HTTPS")]
     [InlineData("fake-token", "http://delivery.example.test/", 5, "HTTPS")]
+    [InlineData("fake-token", "  http://delivery.example.test/  ", 5, "HTTPS")]
+    [InlineData("fake-token", "  https://delivery.example.test/?query=value  ", 5, "HTTPS")]
     [InlineData("fake-token", "https://delivery.example.test/?query=value", 5, "HTTPS")]
     [InlineData("fake-token", "https://delivery.example.test/#fragment", 5, "HTTPS")]
     [InlineData("fake-token", "https://delivery.example.test/", 0, "timeout")]

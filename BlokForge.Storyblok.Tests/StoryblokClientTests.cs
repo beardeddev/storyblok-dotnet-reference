@@ -208,6 +208,58 @@ public sealed class StoryblokClientTests
         Assert.Empty(handler.Requests);
     }
 
+    [Theory]
+    [InlineData(" 12345678-1234-4abc-8def-123456789abc")]
+    [InlineData("12345678-1234-4abc-8def-123456789abc ")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task DirectClientCallRejectsInvalidUuidBeforeSendingRequest(string identifier)
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoryQuery { Identifier = identifier, FindBy = StoryFindBy.Uuid };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetStoryAsync<TestPage>(query));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("12345678-1234-4abc-8def-123456789abc")]
+    [InlineData("12345678-1234-4ABC-8DEF-123456789ABC")]
+    public async Task DirectClientCallAcceptsCanonicalUuidInEitherCase(string identifier)
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var query = new StoryQuery { Identifier = identifier, FindBy = StoryFindBy.Uuid };
+
+        var story = await client.GetStoryAsync<TestPage>(query);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal($"/v2/cdn/stories/{identifier}", request.Uri.AbsolutePath);
+        Assert.Equal("uuid", QueryParameters.Decode(request.Uri.Query)["find_by"]);
+        Assert.NotNull(story);
+        Assert.Equal("home", story.FullSlug);
+    }
+
+    [Fact]
+    public async Task FluentClientCallSendsGuidInCanonicalUuidFormat()
+    {
+        using var handler = new StubHttpHandler(TestResponses.Read("home"));
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+        var uuid = Guid.Parse("12345678-1234-4ABC-8DEF-123456789ABC");
+
+        var story = await client.Story<TestPage>().WithUuid(uuid).LoadAsync();
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("/v2/cdn/stories/12345678-1234-4abc-8def-123456789abc", request.Uri.AbsolutePath);
+        Assert.Equal("uuid", QueryParameters.Decode(request.Uri.Query)["find_by"]);
+        Assert.NotNull(story);
+        Assert.Equal("home", story.FullSlug);
+    }
+
     [Fact]
     public async Task DirectClientCallRetrievesAndDeserializesStoryForValidQuery()
     {
@@ -272,8 +324,40 @@ public sealed class StoryblokClientTests
         using var http = CreateTransport(handler);
         var client = CreateClient(http);
 
-        await Assert.ThrowsAsync<JsonException>(
+        await Assert.ThrowsAnyAsync<JsonException>(
             () => client.Story<TestPage>().WithSlug("home").LoadAsync());
+    }
+
+    [Theory]
+    [InlineData("""{"story":{"content":{}},"cv":1,"cv":2}""")]
+    [InlineData("""{"story":{"name":"Home","name":"Other","content":{}}}""")]
+    [InlineData("""{"story":{"content":{"component":"page","component":"other"}}}""")]
+    [InlineData("""{"story":{"content":{"component":"page","body":[{"component":"hero","headline":"First","headline":"Second"}]}}}""")]
+    [InlineData("""
+        {
+          "story":{"content":{"component":"page"}},
+          "rels":[{"uuid":"00000000-0000-4000-8000-000000000021",
+                   "content":{"component":"page","title":"First","title":"Second"}}]
+        }
+        """)]
+    [InlineData("""
+        {
+          "story":{"content":{"component":"page"}},
+          "links":[{"uuid":"00000000-0000-4000-8000-000000000021",
+                    "url":"/first","url":"/second"}]
+        }
+        """)]
+    public async Task DuplicateJsonPropertiesAreRejectedDuringResponseParsing(string json)
+    {
+        using var handler = new StubHttpHandler(json);
+        using var http = CreateTransport(handler);
+        var client = CreateClient(http);
+
+        // Raw content and no requested relations leave unreferenced relation content unused.
+        await Assert.ThrowsAnyAsync<JsonException>(
+            () => client.Story<JsonObject>().WithSlug("home").LoadAsync());
+
+        Assert.Single(handler.Requests);
     }
 
     [Fact]

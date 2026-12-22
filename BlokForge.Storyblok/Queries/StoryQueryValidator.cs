@@ -96,12 +96,9 @@ internal static class StoryQueryValidator
                 break;
 
             case StoryFindBy.Uuid:
-                if (!Guid.TryParseExact(query.Identifier, "D", out var uuid) &&
-                    string.Equals(
-                        query.Identifier,
-                        uuid.ToString("D"),
-                        StringComparison.OrdinalIgnoreCase) ||
-                    uuid == Guid.Empty)
+                if (!Guid.TryParseExact(query.Identifier, "D", out var uuid) ||
+                    uuid == Guid.Empty ||
+                    !string.Equals(query.Identifier, uuid.ToString("D"), StringComparison.OrdinalIgnoreCase))
                 {
                     throw new ArgumentException(
                         "Story UUID must be a valid, non-empty UUID.",

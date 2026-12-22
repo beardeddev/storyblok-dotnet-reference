@@ -63,12 +63,17 @@ public sealed class StoryblokClient : IStoryblokClient
 
         await using var stream = await response.Content
             .ReadAsStreamAsync(cancellationToken);
+        
+        using var document = await JsonDocument.ParseAsync(
+            stream,
+            new JsonDocumentOptions
+            {
+                AllowDuplicateProperties = false
+            },
+            cancellationToken);
 
-        var storyResponse = await JsonSerializer
-            .DeserializeAsync<StoryResponse>(
-                stream,
-                _serializerOptions,
-                cancellationToken);
+        var storyResponse = document.RootElement
+            .Deserialize<StoryResponse>(_serializerOptions);
 
         if (storyResponse is null)
         {
