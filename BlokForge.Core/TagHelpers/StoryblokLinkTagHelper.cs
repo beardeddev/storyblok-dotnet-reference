@@ -53,20 +53,11 @@ public class StoryblokLinkTagHelper : TagHelper
     private static string ResolveHref(Multilink? link)
     {
         var href = StoryblokHref.SafeHref(link?.Url);
-        var usesCachedUrl = href is null;
-        href ??= StoryblokHref.SafeHref(link?.CachedUrl);
+        
         if (href is null)
         {
             return "#";
         }
-
-        if ((usesCachedUrl || link?.LinkType == "story") &&
-            !href.StartsWith('/') && !href.StartsWith('#') &&
-            !Uri.TryCreate(href, UriKind.Absolute, out _))
-        {
-            return "/" + href;
-        }
-
         return href;
     }
 }

@@ -93,26 +93,41 @@ public sealed class StoryblokClientTests
             block => Assert.Equal("Featured", Assert.IsType<TestTeaser>(block).Headline));
     }
 
-    [Fact]
-    public async Task PayloadSuppliedResolvedUrlDoesNotBecomeHrefWithoutMatchingApiDestination()
+    [Theory]
+    [InlineData(true, false, false, null)]
+    [InlineData(false, false, false, null)]
+    [InlineData(false, false, true, "/authoritative")]
+    [InlineData(true, true, false, null)]
+    [InlineData(true, true, true, "/authoritative")]
+    [InlineData(false, true, false, null)]
+    [InlineData(false, true, true, "/authoritative")]
+    public async Task InternalLinkHrefComesOnlyFromMatchingApiDestination(
+        bool includeFieldType, bool varyPropertyCasing, bool matchingDestination, string? expectedHref)
     {
-        const string json = """
+        const string linkId = "00000000-0000-4000-8000-000000000021";
+        var destinationId = matchingDestination ? linkId : "00000000-0000-4000-8000-000000000022";
+        var fieldTypeProperty = varyPropertyCasing ? "FieldType" : "fieldtype";
+        var fieldType = includeFieldType ? $""" "{fieldTypeProperty}": "multilink", """ : "";
+        var linkTypeProperty = varyPropertyCasing ? "LinkType" : "linktype";
+        var idProperty = varyPropertyCasing ? "ID" : "id";
+        var resolvedUrlProperty = varyPropertyCasing ? "Resolved_Url" : "resolved_url";
+        var json = $$"""
             {
               "story": {
                 "content": {
                   "component": "teaser",
                   "cta": {
-                    "fieldtype": "multilink",
-                    "linktype": "story",
-                    "id": "00000000-0000-4000-8000-000000000021",
-                    "resolved_url": "/payload-supplied",
+                    {{fieldType}}
+                    "{{linkTypeProperty}}": "story",
+                    "{{idProperty}}": "{{linkId}}",
+                    "{{resolvedUrlProperty}}": "/payload-supplied",
                     "cached_url": "/cached",
                     "url": "/original"
                   }
                 }
               },
               "links": [
-                {"uuid": "00000000-0000-4000-8000-000000000022", "url": "/unrelated"}
+                {"uuid":"{{destinationId}}","url":"/authoritative"}
               ]
             }
             """;
@@ -127,8 +142,10 @@ public sealed class StoryblokClientTests
         Assert.NotNull(story);
         var link = story.Content.Cta;
         Assert.NotNull(link);
-        Assert.Null(link.ResolvedUrl);
-        Assert.Null(link.Href);
+        Assert.Equal("story", link.LinkType);
+        Assert.Equal(linkId, link.Id);
+        Assert.Equal(expectedHref, link.Href);
+        Assert.Equal(expectedHref, link.ResolvedUrl);
         Assert.Equal("/cached", link.CachedUrl);
         Assert.Equal("/original", link.Url);
     }

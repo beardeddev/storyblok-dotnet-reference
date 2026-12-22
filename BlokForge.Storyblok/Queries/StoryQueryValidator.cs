@@ -93,11 +93,14 @@ internal static class StoryQueryValidator
                         "Story ID must be a positive integer.",
                         nameof(query));
                 }
-
                 break;
 
             case StoryFindBy.Uuid:
-                if (!Guid.TryParseExact(query.Identifier, "D", out var uuid) ||
+                if (!Guid.TryParseExact(query.Identifier, "D", out var uuid) &&
+                    string.Equals(
+                        query.Identifier,
+                        uuid.ToString("D"),
+                        StringComparison.OrdinalIgnoreCase) ||
                     uuid == Guid.Empty)
                 {
                     throw new ArgumentException(

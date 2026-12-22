@@ -106,6 +106,33 @@ public sealed class LinkResolverTests
         AssertSuppliedResolvedUrlWasRemoved(response);
     }
 
+    [Fact]
+    public void RemovesSuppliedResolvedUrlFromStoryLinkWithoutFieldTypeOrDestination()
+    {
+        var response = Parse(
+            $$"""{"linktype":"story","id":"{{Destination}}","resolved_url":"/payload-supplied","url":"/original","cached_url":"/cached"}""",
+            "[]");
+
+        LinkResolver.Resolve(response);
+
+        AssertSuppliedResolvedUrlWasRemoved(response);
+    }
+
+    [Fact]
+    public void ResolvesStoryLinkWithoutFieldTypeWhenApiDestinationMatches()
+    {
+        var response = Parse(
+            $$"""{"linktype":"story","id":"{{Destination}}","resolved_url":"/payload-supplied","url":"/original","cached_url":"/cached"}""",
+            $$"""[{"uuid":"{{Destination}}","url":"/authoritative"}]""");
+
+        LinkResolver.Resolve(response);
+
+        var link = Assert.IsType<JsonObject>(response.Story["content"]);
+        Assert.Equal("/authoritative", (string?)link["resolved_url"]);
+        Assert.Equal("/original", (string?)link["url"]);
+        Assert.Equal("/cached", (string?)link["cached_url"]);
+    }
+
     [Theory]
     [InlineData("\"/url\"", "\"/real\"", "\"/path\"", "\"slug\"", "/url")]
     [InlineData("\" \"", "\"/real\"", "\"/path\"", "\"slug\"", "/real")]

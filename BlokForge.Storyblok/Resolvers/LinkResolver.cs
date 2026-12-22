@@ -81,8 +81,11 @@ internal static class LinkResolver
 
     private static bool IsStoryLink(JsonObject obj)
     {
-        return GetString(obj["fieldtype"]) == "multilink" &&
-               GetString(obj["linktype"]) == "story";
+        var fieldType = GetString(obj["fieldtype"]);
+        var linkType = GetString(obj["linktype"]);
+
+        return linkType == "story" &&
+               fieldType is null or "multilink";
     }
 
     private static void ResolveLink(

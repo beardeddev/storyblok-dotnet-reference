@@ -48,7 +48,7 @@ public static class StoryblokServiceCollectionExtensions
                         .Value;
 
                     client.BaseAddress = new Uri(
-                        options.BaseUrl.TrimEnd('/') + "/");
+                        options.BaseUrl.Trim().TrimEnd('/') + "/");
 
                     client.Timeout = options.Timeout;
                 })

@@ -34,9 +34,10 @@ public sealed class StoryblokClient : IStoryblokClient
 
         _serializerOptions = new JsonSerializerOptions
         {
-            PropertyNameCaseInsensitive = true
+            PropertyNameCaseInsensitive = true,
+            AllowDuplicateProperties = false
         };
-
+        
         _serializerOptions.Converters.Add(
             new ComponentJsonConverter(_options.Components));
     }
